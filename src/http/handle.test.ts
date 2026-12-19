@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createDesk, scriptedBookOrders } from "../desk/desk.js";
+import { createDesk, scriptedBookOrders, type ScriptedBookOrder } from "../desk/desk.js";
 import { createClockDriver, type ClockDriver } from "../clock-driver/clock-driver.js";
 import { createHandler } from "./handle.js";
 
 const open = Date.parse("2026-12-16T14:30:00Z");
 
 /** A driver that, on each tick, moves the desk one minute on, as a real driver would after a minute of real time. */
-function setup() {
-  const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
+function setup(bookOrders: ScriptedBookOrder[] = []) {
+  const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders(bookOrders) });
   const driver: ClockDriver = {
     tick: () => desk.advance(desk.view().marketClock + 60_000),
     speed: () => 1,
@@ -26,7 +26,7 @@ describe("GET /api/snapshot", () => {
     const { handle } = setup();
     expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, symbols: expect.any(Array), speed: 1 },
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed: 1 },
     });
   });
 
@@ -49,7 +49,7 @@ describe("POST /api/deposits", () => {
         cash: 250_000,
         heldForWaitingBuys: 0,
         buyingPower: 250_000,
-        symbols: expect.any(Array),
+        holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [],
         speed: 1,
       },
     });
@@ -121,7 +121,7 @@ describe("POST /api/clock", () => {
     const { post } = clockSetup(open);
     expect(await post({ speed })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, symbols: expect.any(Array), speed },
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed },
     });
   });
 
@@ -142,7 +142,7 @@ describe("POST /api/clock", () => {
         cash: 0,
         heldForWaitingBuys: 0,
         buyingPower: 0,
-        symbols: expect.any(Array),
+        holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [],
         speed: 1,
       },
     });
@@ -170,6 +170,74 @@ describe("POST /api/clock", () => {
   ])("refuses %j with a 400 and the reason", async (body, error) => {
     const { post } = clockSetup(open);
     expect(await post(body)).toEqual({ status: 400, body: { error } });
+  });
+});
+
+describe("POST /api/orders", () => {
+  const askAt19010: ScriptedBookOrder = { symbol: "AAPL", at: 0, side: "sell", quantity: 10, type: "resting", price: 19_010, lifetime: 600 * 60_000 };
+  const post = (handle: ReturnType<typeof setup>["handle"], body: unknown) =>
+    handle({ method: "POST", path: "/api/orders", body: JSON.stringify(body) });
+
+  it("advances the desk to now, submits the Order, saves, and replies with the Order and the new snapshot", async () => {
+    const { handle, desk, saves } = setup([askAt19010]);
+    desk.deposit(100_000);
+    const response = await post(handle, { symbol: "AAPL", side: "buy", orderType: "market", quantity: 3 });
+    const fill = { at: open + 60_000, quantity: 3, price: 19_010 };
+    const order = {
+      id: 1,
+      submittedAt: open + 60_000,
+      symbol: "AAPL",
+      side: "buy",
+      orderType: "market",
+      quantity: 3,
+      lastPrice: 19_000,
+      verdict: "Approved",
+      status: "Filled",
+      filledQuantity: 3,
+      remainingQuantity: 0,
+      fills: [fill],
+    };
+    expect(response).toEqual({
+      status: 200,
+      body: {
+        order,
+        snapshot: {
+          marketClock: open + 60_000,
+          marketOpen: true,
+          cash: 42_970,
+          heldForWaitingBuys: 0,
+          buyingPower: 42_970,
+          holdings: [{ symbol: "AAPL", quantity: 3, value: 57_030 }],
+          holdingsTotal: 57_030,
+          symbols: expect.any(Array),
+          orders: [order],
+          speed: 1,
+        },
+      },
+    });
+    expect(saves).toEqual([42_970]);
+  });
+
+  it("replies 200 with a Blocked Order: a Verdict is not an error", async () => {
+    const { handle } = setup();
+    const response = await post(handle, { symbol: "ZZZ", side: "sell", orderType: "limit", quantity: 1, limitPrice: 100 });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      order: { id: 1, symbol: "ZZZ", limitPrice: 100, lastPrice: null, verdict: "Blocked", violations: [{ rule: "known-symbol" }] },
+    });
+  });
+
+  it.each([
+    [{ side: "buy", orderType: "market", quantity: 1 }, "Choose a Symbol for the Order."],
+    [{ symbol: "AAPL", side: "hold", orderType: "market", quantity: 1 }, "The Order must be a buy or a sell."],
+    [{ symbol: "AAPL", side: "buy", orderType: "stop", quantity: 1 }, "The Order must be a Limit Order or a Market Order."],
+    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "Enter the number of shares as a number."],
+    [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 }, "A Limit Order needs a price in whole cents."],
+  ])("refuses %j with a 400 and the reason, and keeps nothing", async (body, error) => {
+    const { handle, desk, saves } = setup();
+    expect(await post(handle, body)).toEqual({ status: 400, body: { error } });
+    expect(desk.view().orders).toEqual([]);
+    expect(saves).toEqual([]);
   });
 });
 

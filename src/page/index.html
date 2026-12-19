@@ -27,9 +27,36 @@
     <span class="grp">= Buying Power <b id="buying-power">…</b> <span class="muted small">(what you can spend now)</span></span>
     <button id="open-deposit" type="button">Deposit</button>
   </div>
+  <div class="acct" id="holdings">…</div>
   <p id="error" class="bad" role="alert" hidden></p>
   <nav id="tabs" class="tabs"></nav>
-  <main id="symbols"><section id="book" class="card"></section></main>
+  <main id="symbols">
+    <div class="left">
+      <section id="book" class="card"></section>
+      <section class="card">
+        <form id="order-form">
+          <div class="row">
+            <select name="orderType" aria-label="Order Type">
+              <option value="limit">Limit</option>
+              <option value="market">Market</option>
+            </select>
+            <input name="quantity" inputmode="numeric" placeholder="Qty" aria-label="Quantity" autocomplete="off" required size="5">
+            <span id="limit-price-box">@ <input name="limitPrice" inputmode="decimal" placeholder="Limit Price" aria-label="Limit Price" autocomplete="off" size="9"></span>
+          </div>
+          <div class="row">
+            <button type="submit" name="side" value="buy" class="buy" id="buy">Buy</button>
+            <button type="submit" name="side" value="sell" class="sell" id="sell">Sell</button>
+          </div>
+        </form>
+        <p id="order-error" class="bad" role="alert" hidden></p>
+        <div id="verdict"></div>
+      </section>
+    </div>
+    <div class="right">
+      <section id="symbol-orders" class="card wide"></section>
+      <details id="all-orders" class="card wide"><summary>All Orders</summary><div id="all-orders-list"></div></details>
+    </div>
+  </main>
 
   <div id="deposit-drawer" class="drawer" hidden>
     <div>

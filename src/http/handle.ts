@@ -1,5 +1,6 @@
 import { SPEEDS, type ClockDriver, type Speed } from "../clock-driver/clock-driver.js";
 import type { Desk, DeskView } from "../desk/desk.js";
+import type { Order } from "../rules/judge-order.js";
 
 export type HttpRequest = { method: string; path: string; body?: string };
 export type HttpResponse = { status: number; body: unknown };
@@ -26,15 +27,22 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
 
   /** Runs a Trader action at now, saves, and replies with the new snapshot. */
   async function traderAction(action: () => void): Promise<HttpResponse> {
+    await act(action);
+    return { status: 200, body: snapshot() };
+  }
+
+  /** Advances the desk to now, runs the action (its errors become a 400), then saves. */
+  async function act<T>(action: () => T): Promise<T> {
     driver.tick();
+    let result: T;
     try {
-      action();
+      result = action();
     } catch (error) {
       if (error instanceof Error) throw new BadRequest(error.message);
       throw error;
     }
     await save();
-    return { status: 200, body: snapshot() };
+    return result;
   }
 
   const routes: Record<string, (request: HttpRequest) => Promise<HttpResponse>> = {
@@ -42,6 +50,11 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
     "POST /api/deposits": async (request) => {
       const { cents } = jsonObject(request.body);
       return traderAction(() => desk.deposit(centsField(cents)));
+    },
+    "POST /api/orders": async (request) => {
+      const order = orderFields(jsonObject(request.body));
+      const record = await act(() => desk.submitOrder(order));
+      return { status: 200, body: { order: record, snapshot: snapshot() } };
     },
     "POST /api/clock": async (request) => {
       const control = clockControl(jsonObject(request.body));
@@ -77,6 +90,20 @@ function centsField(cents: unknown): number {
   if (typeof cents === "number") return cents;
   const shown = cents === undefined ? "missing" : `${JSON.stringify(cents)} cents`;
   throw new BadRequest(`A Deposit must be a whole number of cents above 0, but it was ${shown}.`);
+}
+
+/**
+ * The shape of an Order. Only the types are checked here; whether the Order may trade
+ * (known Symbol, whole Quantity, price) is for the Rules, which keep it in Order History as Blocked.
+ */
+function orderFields({ symbol, side, orderType, quantity, limitPrice }: Record<string, unknown>): Order {
+  if (typeof symbol !== "string" || symbol === "") throw new BadRequest("Choose a Symbol for the Order.");
+  if (side !== "buy" && side !== "sell") throw new BadRequest("The Order must be a buy or a sell.");
+  if (orderType !== "market" && orderType !== "limit") throw new BadRequest("The Order must be a Limit Order or a Market Order.");
+  if (typeof quantity !== "number") throw new BadRequest("Enter the number of shares as a number.");
+  if (orderType === "market") return { symbol, side, orderType, quantity };
+  if (typeof limitPrice !== "number" || !Number.isInteger(limitPrice)) throw new BadRequest("A Limit Order needs a price in whole cents.");
+  return { symbol, side, orderType, quantity, limitPrice };
 }
 
 /** A clock control body is either { speed } or { jump: true }, never both. */

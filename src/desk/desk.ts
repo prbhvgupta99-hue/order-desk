@@ -1,5 +1,5 @@
 import { isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
-import type { Side } from "../rules/judge-order.js";
+import { judgeOrder, type Order, type Side, type Snapshot, type Violation } from "../rules/judge-order.js";
 import { restingPrice, type BookOrder } from "./book-order-generator.js";
 import { bestAsk, bestBid, createOrderBook, levels, rest, removeLeft, take, type OrderBook, type PriceLevel } from "./order-book.js";
 import { SYMBOLS } from "./symbols.js";
@@ -59,6 +59,29 @@ export type SymbolView = {
 
 export type DeskOptions = { startAt: number; bookOrders: BookOrderSource };
 
+export type OrderStatus = "Open" | "Partially Filled" | "Filled" | "Cancelled" | "Expired";
+
+/** One execution of part of an Order, at one price. */
+export type Fill = { at: number; quantity: number; price: number };
+
+/** An Order as Order History keeps it. */
+export type OrderRecord = {
+  /** Sequential, from 1. */
+  id: number;
+  submittedAt: number;
+  symbol: string;
+  side: Side;
+  orderType: "market" | "limit";
+  quantity: number;
+  /** Limit Orders only. */
+  limitPrice?: number;
+  /** The Last Price the Order was judged against; null for an unknown Symbol. */
+  lastPrice: number | null;
+} & (
+  | { verdict: "Blocked"; violations: Violation[] }
+  | { verdict: "Approved"; status: OrderStatus; filledQuantity: number; remainingQuantity: number; fills: Fill[] }
+);
+
 /** Plain, ordered data for the page. Money is whole cents; time is UTC epoch milliseconds. */
 export type DeskView = {
   marketClock: number;
@@ -66,8 +89,13 @@ export type DeskView = {
   cash: number;
   heldForWaitingBuys: number;
   buyingPower: number;
+  /** Every Symbol the Trader owns, in Symbol order, valued at its Last Price. */
+  holdings: { symbol: string; quantity: number; value: number }[];
+  holdingsTotal: number;
   /** One per Symbol, in the fixed Symbol order. */
   symbols: SymbolView[];
+  /** Order History, newest first. */
+  orders: OrderRecord[];
 };
 
 export type Desk = {
@@ -75,11 +103,18 @@ export type Desk = {
   advance(toMarketTime: number): void;
   /** Puts money in at the desk's current Market Clock time. Throws unless cents is a whole number above 0. */
   deposit(cents: number): void;
+  /** Judges the Order by the Rules at the desk's current Market Clock time and keeps it in Order History. */
+  submitOrder(order: Order): OrderRecord;
   view(): DeskView;
 };
 
-/** One line in the Ledger. Fills join Deposits in a later ticket. */
-type LedgerEntry = { kind: "deposit"; at: number; cents: number };
+/** One line in the Ledger: a Deposit or a Fill of one of the Trader's Orders. */
+type LedgerEntry =
+  | { kind: "deposit"; at: number; cents: number }
+  | { kind: "fill"; at: number; orderId: number; symbol: string; side: Side; quantity: number; price: number };
+
+/** An Approved Order's record, as the desk keeps and changes it. */
+type ApprovedRecord = Extract<OrderRecord, { verdict: "Approved" }>;
 
 export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
   let marketClock = startAt;
@@ -123,8 +158,48 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
   for (const order of bookOrders.readUntil(0)) arrive(order);
 
   const ledger: LedgerEntry[] = [];
-  // Cash is worked out from the Ledger, never stored (ADR 0001).
-  const cash = () => ledger.reduce((sum, entry) => sum + entry.cents, 0);
+  const orders: OrderRecord[] = [];
+
+  /** What the Rules see at Submitted At. */
+  function snapshot(): Snapshot {
+    return {
+      lastPrices: new Map([...books].map(([symbol, book]) => [symbol, book.lastPrice])),
+      buyingPower: cash(),
+      // No holds yet: every share owned can be sold.
+      availableQuantity: holdings(),
+      holdings: holdings(),
+      asks: new Map([...books].map(([symbol, book]) => [symbol, book.asks.map(({ price, quantity }) => ({ price, quantity }))])),
+      marketOpen: isMarketHours(marketClock),
+    };
+  }
+  // Cash and Holdings are worked out from the Ledger, never stored (ADR 0001).
+  const cash = () =>
+    ledger.reduce((sum, e) => {
+      if (e.kind === "deposit") return sum + e.cents;
+      return sum + (e.side === "sell" ? 1 : -1) * e.quantity * e.price;
+    }, 0);
+  /** Holdings above 0, in Symbol order. */
+  function holdings(): Map<string, number> {
+    const owned = new Map<string, number>();
+    for (const e of ledger) {
+      if (e.kind === "fill") owned.set(e.symbol, (owned.get(e.symbol) ?? 0) + (e.side === "buy" ? e.quantity : -e.quantity));
+    }
+    return new Map(SYMBOLS.map(({ symbol }) => [symbol, owned.get(symbol) ?? 0] as const).filter(([, quantity]) => quantity > 0));
+  }
+
+  /** A Fill is recorded on its Order and written to the Ledger together, so they always agree. */
+  function recordFill(order: ApprovedRecord, quantity: number, price: number) {
+    order.fills.push({ at: marketClock, quantity, price });
+    order.filledQuantity += quantity;
+    order.remainingQuantity -= quantity;
+    ledger.push({ kind: "fill", at: marketClock, orderId: order.id, symbol: order.symbol, side: order.side, quantity, price });
+  }
+
+  /** A Market Order fills at once, walking the book; whatever it can't fill Expires at once. */
+  function fillMarketOrder(order: ApprovedRecord) {
+    for (const trade of take(bookOf(order.symbol), order.side, order.quantity)) recordFill(order, trade.quantity, trade.price);
+    order.status = order.remainingQuantity === 0 ? "Filled" : "Expired";
+  }
   return {
     advance(toMarketTime) {
       if (toMarketTime < marketClock) {
@@ -143,14 +218,37 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
       }
       ledger.push({ kind: "deposit", at: marketClock, cents });
     },
+
+    submitOrder(order) {
+      const verdict = judgeOrder(order, snapshot());
+      const record: OrderRecord = {
+        id: orders.length + 1,
+        submittedAt: marketClock,
+        symbol: order.symbol,
+        side: order.side,
+        orderType: order.orderType,
+        quantity: order.quantity,
+        ...(order.orderType === "limit" ? { limitPrice: order.limitPrice } : {}),
+        lastPrice: books.get(order.symbol)?.lastPrice ?? null,
+        ...(verdict.verdict === "Blocked"
+          ? { verdict: "Blocked" as const, violations: verdict.violations }
+          : { verdict: "Approved" as const, status: "Open" as const, filledQuantity: 0, remainingQuantity: order.quantity, fills: [] }),
+      };
+      orders.push(record);
+      if (record.verdict === "Approved" && record.orderType === "market") fillMarketOrder(record);
+      return copyOrder(record);
+    },
     view() {
       const heldForWaitingBuys = 0;
+      const holdingsView = [...holdings()].map(([symbol, quantity]) => ({ symbol, quantity, value: quantity * bookOf(symbol).lastPrice }));
       return {
         marketClock,
         marketOpen: isMarketHours(marketClock),
         cash: cash(),
         heldForWaitingBuys,
         buyingPower: cash() - heldForWaitingBuys,
+        holdings: holdingsView,
+        holdingsTotal: holdingsView.reduce((sum, h) => sum + h.value, 0),
         symbols: SYMBOLS.map(({ symbol, name }) => {
           const book = bookOf(symbol);
           return {
@@ -163,9 +261,16 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
             asks: levels(book.asks, 5),
           };
         }),
+        orders: orders.map(copyOrder).reverse(),
       };
     },
   };
+}
+
+/** A copy, so the view never shares the desk's own records. */
+function copyOrder(order: OrderRecord): OrderRecord {
+  if (order.verdict === "Blocked") return { ...order, violations: order.violations.map((v) => ({ ...v })) };
+  return { ...order, fills: order.fills.map((f) => ({ ...f })) };
 }
 
 /** A resting price never crosses the opposite best price, and is never below 1 cent. */

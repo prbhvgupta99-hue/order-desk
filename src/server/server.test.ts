@@ -21,6 +21,9 @@ describe("the real server (smoke test)", () => {
       cash: 0,
       heldForWaitingBuys: 0,
       buyingPower: 0,
+      holdings: [],
+      holdingsTotal: 0,
+      orders: [],
       speed: 1,
     });
     expect(symbols.map((s) => s.symbol)).toEqual(["AAPL", "MSFT", "NVDA", "KO", "F"]);
