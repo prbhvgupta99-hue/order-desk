@@ -1,0 +1,76 @@
+/**
+ * Market Hours and next open. This is the only code that knows America/New_York;
+ * everywhere else, time is UTC epoch milliseconds (ADR 0003, ADR 0006).
+ */
+
+const OPEN_MS = (9 * 60 + 30) * 60_000;
+const CLOSE_MS = 16 * 60 * 60_000;
+
+const newYork = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  hourCycle: "h23",
+  weekday: "short",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+type NewYorkTime = { year: number; month: number; day: number; weekday: string; msOfDay: number };
+
+function inNewYork(time: number): NewYorkTime {
+  const parts: Record<string, string> = {};
+  for (const { type, value } of newYork.formatToParts(time)) parts[type] = value;
+  const msOfDay =
+    ((Number(parts.hour) * 60 + Number(parts.minute)) * 60 + Number(parts.second)) * 1000 + mod(time, 1000);
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    weekday: parts.weekday ?? "",
+    msOfDay,
+  };
+}
+
+function mod(n: number, m: number): number {
+  return ((n % m) + m) % m;
+}
+
+function isWeekday(weekday: string): boolean {
+  return weekday !== "Sat" && weekday !== "Sun";
+}
+
+/** True from 09:30:00 up to but not including 16:00:00 America/New_York, Monday to Friday. */
+export function isMarketHours(time: number): boolean {
+  const { weekday, msOfDay } = inNewYork(time);
+  return isWeekday(weekday) && msOfDay >= OPEN_MS && msOfDay < CLOSE_MS;
+}
+
+/** The next 09:30:00 America/New_York on a weekday strictly after `time`. */
+export function nextOpen(time: number): number {
+  const { year, month, day } = inNewYork(time);
+  for (let daysAhead = 0; ; daysAhead++) {
+    const open = openOn(year, month, day + daysAhead);
+    if (open > time && isWeekday(inNewYork(open).weekday)) return open;
+  }
+}
+
+/** 09:30:00 America/New_York on a calendar date (day may run past the month's end). */
+function openOn(year: number, month: number, day: number): number {
+  // The same wall-clock reading as if New York were UTC, then corrected by New York's offset.
+  const asIfUtc = Date.UTC(year, month - 1, day) + OPEN_MS;
+  let instant = asIfUtc;
+  for (let i = 0; i < 2; i++) {
+    const offset = wallClockAsUtc(instant) - instant;
+    instant = asIfUtc - offset;
+  }
+  return instant;
+}
+
+/** The New York wall-clock reading at `time`, written as if it were a UTC instant. */
+function wallClockAsUtc(time: number): number {
+  const { year, month, day, msOfDay } = inNewYork(time);
+  return Date.UTC(year, month - 1, day) + msOfDay;
+}
