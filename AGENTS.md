@@ -16,6 +16,15 @@ There is no app code yet. It gets built through the course stages.
   (database migrate and seed, screenshots). Adapt them, then move them to the
   repo root in the factory stage.
 
+## Commands
+
+TypeScript (strict, ESM, Node 22+), npm, Vitest. Code goes in `src/`, tests
+next to it as `*.test.ts`.
+
+- `npm run check`: typecheck, then tests. Run it before you call work done.
+- `npm run typecheck` / `npm test` / `npm run test:watch`
+- `npx tsx <file>.ts` runs a TypeScript file directly.
+
 ## Rules for agents
 
 - Do not move or edit `factory-scaffold/` unless the task says so.
