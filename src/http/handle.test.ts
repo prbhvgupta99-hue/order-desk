@@ -237,6 +237,7 @@ describe("POST /api/orders", () => {
     [{ symbol: "AAPL", side: "buy", orderType: "stop", quantity: 1 }, "The Order must be a Limit Order or a Market Order."],
     [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "The Quantity must be sent as a number, or null when none was entered."],
     [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: "100" }, "The Limit Price must be sent as a number of cents, or null when none was entered."],
+    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: 1, limitPrice: 18_000 }, "A Market Order has no Limit Price. Send it as a Limit Order to set one."],
   ])("refuses a structurally broken body %j with a 400 and the reason, and keeps nothing", async (body, error) => {
     const { handle, desk, saves } = setup();
     expect(await post(handle, body)).toEqual({ status: 400, body: { error } });
