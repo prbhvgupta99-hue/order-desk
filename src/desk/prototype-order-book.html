@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>PROTOTYPE · Does the simulated Order Book feel right?</title>
+<style>
+:root{--accent:#2f5bd3;--ink:#1d2330;--mute:#6b7385;--line:#e3e6ee;--bg:#fafbfd;--buy:#1a7f4b;--sell:#b8322a}
+*{box-sizing:border-box}body{font:14px/1.45 system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg);margin:0;padding:24px 32px;max-width:1280px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:0 0 10px}.mute{color:var(--mute)}
+.proto{display:inline-block;background:#fff3cd;border:1px solid #e9d48a;border-radius:4px;padding:1px 6px;font-size:12px;margin-left:6px}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:300px 1fr 1fr;gap:14px}
+button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer}button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}button.buy{color:var(--buy)}button.sell{color:var(--sell)}
+input,select{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;width:90px}
+table{border-collapse:collapse;width:100%}td,th{padding:3px 6px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th{color:var(--mute);font-weight:500}td:first-child,th:first-child{text-align:left}
+.ask{color:var(--sell)}.bid{color:var(--buy)}.mine{background:#eef2ff;font-weight:600}.big{font-size:26px;font-weight:600}
+.tabs button{border-radius:6px 6px 0 0;margin-right:4px}.tabs button.on{background:var(--accent);color:#fff}
+.steps button{display:block;margin:6px 0;text-align:left;width:100%}.steps button.done{opacity:.45}.steps button.next{border-color:var(--accent);box-shadow:0 0 0 2px #dfe7fb}
+.changed{background:#fff8d6;border-radius:6px;padding:8px 10px;margin-top:8px}.ok{color:var(--buy);font-weight:600}.bad{color:var(--sell);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+</style></head><body>
+<h1>Does the simulated Order Book feel right? <span class="proto">PROTOTYPE, throwaway</span></h1>
+<p class="mute" style="max-width:900px">One Symbol's Order Book, driven by random <b>Book Orders</b> (ADR 0005), with the numbers tuned in this prototype.
+Move the Market Clock forward, place Market and Limit Orders, and watch partial Fills, Order Status, the Last Price and expiry at the close.
+Ask yourself: <i>does this behave like a market I'd believe?</i> The Rules (Buying Power, Price Band…) are left out on purpose: this is only about the book.
+Time here counts <b>Market Hours only</b>: each day runs 09:30 to 16:00, and the next action after the close happens at the next day's 09:30, with the book exactly as it was left.</p>
+
+<div class="tabs" id="tabs"></div>
+<div id="tabbody"></div>
+
+<div class="card"><div class="row">
+ <b>Symbol</b> <select id="sym"><option value="1000">F, $10.00</option><option value="41000">MSFT, $410.00</option><option value="19000">AAPL, $190.00</option><option value="12000">NVDA, $120.00</option><option value="6000">KO, $60.00</option></select>
+ <b>Seed</b> <input id="seed" value="42"> <label><input type="checkbox" id="mood" checked style="width:auto"> Crowd mood on (the rule change this prototype proposes)</label>
+ <button onclick="reset()">Start over</button>
+</div></div>
+
+<div class="grid">
+ <div class="card"><h2>Market Clock</h2><div id="clock" class="big"></div><div id="clockSub" class="mute"></div>
+  <div class="row" style="margin-top:10px"><button onclick="go(1)">+1 min</button><button onclick="go(10)">+10 min</button><button onclick="go(60)">+1 hour</button><button onclick="goClose()">To the close</button></div>
+  <h2 style="margin-top:16px">Last Price</h2><div id="last" class="big"></div><div id="lastSub" class="mute"></div>
+  <div id="moodLine" class="mute" style="margin-top:6px"></div>
+  <h2 style="margin-top:16px">Place an Order</h2>
+  <div class="row"><select id="otype" onchange="document.getElementById('lpRow').style.display=this.value==='limit'?'flex':'none'"><option value="limit">Limit</option><option value="market">Market</option></select> Quantity <input id="qty" value="50"></div>
+  <div class="row" id="lpRow">Limit Price $ <input id="lp"></div>
+  <div class="row"><button class="buy" onclick="place('buy')">Buy</button><button class="sell" onclick="place('sell')">Sell</button></div>
+  <div id="changed" class="changed" style="display:none"></div>
+ </div>
+ <div class="card"><h2>Order Book <span class="mute" id="spread"></span></h2><table id="book"></table><p class="mute">Click a price to put it in the Limit Price box. Rows marked <span class="mine">&nbsp;yours&nbsp;</span> include your waiting Orders.</p></div>
+ <div class="card"><h2>Your Orders</h2><table id="orders"></table><h2 style="margin-top:16px">Recent trades</h2><table id="trades"></table></div>
+</div>
+
+<script>
+
+// ===== Order Book model (pure: no DOM). PROTOTYPE. Prices are whole cents. =====
+// Time is "open time": milliseconds of Market Hours only. One day = 6.5 h of open time.
+const DAY = 6.5 * 60 * 60 * 1000, MIN = 60 * 1000;
+
+function rng(state) { // mulberry32; state is one uint32, saved with the desk
+  let s = state >>> 0;
+  return { next() { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }, get state() { return s; } };
+}
+
+const DEFAULTS = {
+  ratePerMin: 20,          // Book Orders arriving per minute of Market Hours
+  marketableShare: 0.33,   // share that trade at once instead of resting
+  distMeanPct: 0.03,       // resting distance from the Last Price: average, in percent (bunched near the market)
+  distMaxPct: 1,           // ... and the most it can be
+  sizeMax: 100, sizeSkew: 3, // Quantity 1..100, skewed small (average about 25)
+  lifetimeMeanMin: 30,     // resting Book Orders leave after this many minutes of Market Hours on average
+  startDepth: 100,         // resting Book Orders per side at the first open
+  leanSigma: 0.02, leanRevert: 0.0005, leanMax: 0.25, // the crowd's mood: how fast it wanders, how fast it calms, how far it goes
+  leanTakersOnly: true,    // the mood tilts which side the marketable Book Orders take
+  moodShiftPct: 0.5,       // at full mood, both sides place resting Book Orders this far above (or below) the Last Price
+  takeBestOnly: false,
+};
+
+// Draws everything about one Book Order up front, so the stream depends only on the seed.
+function draw(r, p, g) {
+  // The crowd's mood: a buy/sell lean that drifts slowly and is pulled back toward even.
+  const noise = (r.next() + r.next() + r.next() - 1.5) * 2;
+  g.lean = Math.max(-p.leanMax, Math.min(p.leanMax, g.lean * (1 - p.leanRevert) + p.leanSigma * noise));
+  const u = r.next();
+  const marketable = r.next() < p.marketableShare;
+  const side = u < 0.5 + (marketable || !p.leanTakersOnly ? g.lean : 0) ? 'buy' : 'sell';
+  const distPct = Math.min(p.distMaxPct, -Math.log(1 - r.next()) * p.distMeanPct);
+  const quantity = Math.max(1, Math.ceil(p.sizeMax * r.next() ** p.sizeSkew));
+  const lifetime = Math.max(1000, Math.round(-Math.log(1 - r.next()) * p.lifetimeMeanMin * MIN));
+  const gap = Math.max(1, Math.round(-Math.log(1 - r.next()) * MIN / p.ratePerMin));
+  return { side, marketable, distPct, quantity, lifetime, gap };
+}
+
+function restingPrice(book, side, distPct) {
+  // The mood moves where both sides place their resting Book Orders.
+  const lp = book.lastPrice * (1 + book.lean / book.p.leanMax * book.p.moodShiftPct / 100);
+  let price = side === 'buy' ? Math.round(lp * (1 - distPct / 100)) : Math.round(lp * (1 + distPct / 100));
+  const bb = bestBid(book), ba = bestAsk(book);
+  if (side === 'buy' && ba !== null) price = Math.min(price, ba - 1);
+  if (side === 'sell' && bb !== null) price = Math.max(price, bb + 1);
+  return Math.max(1, price);
+}
+
+const bestBid = b => b.bids.length ? b.bids[0].price : null;
+const bestAsk = b => b.asks.length ? b.asks[0].price : null;
+
+function insert(list, entry, better) { // keeps price priority, then time priority
+  let i = 0; while (i < list.length && !better(entry.price, list[i].price)) i++;
+  list.splice(i, 0, entry);
+}
+
+function createBook(lastPrice, seed, params = {}) {
+  const p = { ...DEFAULTS, ...params };
+  const r = rng(seed);
+  const book = { p, lean: 0, lastPrice, startPrice: lastPrice, time: 0, bids: [], asks: [], seq: 0, rngState: r.state, nextArrival: null, trades: [], orders: [], log: [] };
+  for (let i = 0; i < p.startDepth * 2; i++) {
+    const d = draw(r, p, book); const side = i % 2 ? 'sell' : 'buy';
+    rest(book, { side, owner: 'book', quantity: d.quantity, price: restingPrice(book, side, d.distPct), expiresAt: d.lifetime });
+  }
+  const first = draw(r, p, book); book.nextArrival = { at: first.gap, ...first }; book.rngState = r.state;
+  return book;
+}
+
+function rest(book, e) {
+  e.seq = book.seq++;
+  if (e.side === 'buy') insert(book.bids, e, (a, b) => a > b); else insert(book.asks, e, (a, b) => a < b);
+}
+
+// Takes from the opposite side, best price first. limit === null means any price.
+function take(book, side, quantity, limit, taker) {
+  const opp = side === 'buy' ? book.asks : book.bids;
+  let left = quantity; const fills = [];
+  while (left > 0 && opp.length) {
+    const top = opp[0];
+    if (limit !== null && (side === 'buy' ? top.price > limit : top.price < limit)) break;
+    const q = Math.min(left, top.quantity);
+    top.quantity -= q; left -= q; book.lastPrice = top.price;
+    const fill = { time: book.time, price: top.price, quantity: q, maker: top.owner, taker };
+    fills.push(fill); book.tradeCount = (book.tradeCount || 0) + 1; if (taker !== 'book' || top.owner !== 'book') book.trades.push(fill);
+    if (top.owner === 'trader') fillTrader(book, top.orderId, q, top.price);
+    if (taker !== 'book') fillTrader(book, taker, q, top.price);
+    if (top.quantity === 0) opp.shift();
+  }
+  return { fills, left };
+}
+
+function fillTrader(book, id, q, price) {
+  const o = book.orders.find(o => o.id === id);
+  o.fills.push({ time: book.time, price, quantity: q });
+  o.remaining -= q;
+  o.status = o.remaining === 0 ? 'Filled' : 'Partially Filled';
+}
+
+function arrive(book, a) {
+  if (a.marketable) {
+    const opp = a.side === 'buy' ? book.asks : book.bids;
+    const { fills } = take(book, a.side, a.quantity, book.p.takeBestOnly && opp.length ? opp[0].price : null, 'book');
+    if (book.keepLog) book.log.push({ time: book.time, text: (a.side === 'buy' ? 'Book buyer takes ' : 'Book seller takes ') + a.quantity + (fills.length ? ' (' + fills.reduce((s, f) => s + f.quantity, 0) + ' filled)' : ' (nothing to take, dropped)') });
+  } else {
+    const price = restingPrice(book, a.side, a.distPct);
+    rest(book, { side: a.side, owner: 'book', quantity: a.quantity, price, expiresAt: book.time + a.lifetime });
+  }
+}
+
+function expireBookOrders(book) {
+  book.bids = book.bids.filter(e => e.owner !== 'book' || e.expiresAt > book.time);
+  book.asks = book.asks.filter(e => e.owner !== 'book' || e.expiresAt > book.time);
+}
+
+function expireTraderAtClose(book) {
+  for (const o of book.orders) if ((o.status === 'Open' || o.status === 'Partially Filled') && o.day < Math.floor(book.time / DAY)) {
+    o.status = 'Expired';
+    book.bids = book.bids.filter(e => e.orderId !== o.id); book.asks = book.asks.filter(e => e.orderId !== o.id);
+  }
+}
+
+// Moves open time forward. However the steps are split, the result is the same.
+function advance(book, to) {
+  const r = rng(book.rngState);
+  while (true) {
+    let nextExpiry = Infinity; for (const e of book.bids) if (e.owner === 'book' && e.expiresAt < nextExpiry) nextExpiry = e.expiresAt; for (const e of book.asks) if (e.owner === 'book' && e.expiresAt < nextExpiry) nextExpiry = e.expiresAt;
+    const nextClose = (Math.floor(book.time / DAY) + 1) * DAY;
+    const t = Math.min(book.nextArrival.at, nextExpiry, nextClose);
+    if (t > to) break;
+    book.time = t;
+    if (t === nextClose) expireTraderAtClose(book);
+    expireBookOrders(book);
+    if (t === book.nextArrival.at) {
+      arrive(book, book.nextArrival);
+      const n = draw(r, book.p, book); book.nextArrival = { at: t + n.gap, ...n };
+    }
+  }
+  book.time = to; book.rngState = r.state;
+  expireTraderAtClose(book); expireBookOrders(book);
+}
+
+// The Trader's Order, at the book's current time. No Rules here: this demo is about the book.
+function submit(book, { side, orderType, quantity, limitPrice }) {
+  const o = { id: book.orders.length + 1, side, orderType, quantity, limitPrice: orderType === 'limit' ? limitPrice : null, remaining: quantity, status: 'Open', fills: [], submittedAt: book.time, day: Math.floor(book.time / DAY) };
+  book.orders.push(o);
+  const { left } = take(book, side, quantity, o.limitPrice, o.id);
+  if (left > 0) {
+    if (orderType === 'market') o.status = 'Expired'; // the part the book could not fill
+    else rest(book, { side, owner: 'trader', orderId: o.id, quantity: left, price: limitPrice });
+  }
+  return o;
+}
+
+function cancel(book, id) {
+  const o = book.orders.find(o => o.id === id);
+  if (o.status !== 'Open' && o.status !== 'Partially Filled') return;
+  o.status = 'Cancelled';
+  book.bids = book.bids.filter(e => e.orderId !== id); book.asks = book.asks.filter(e => e.orderId !== id);
+}
+
+function levels(list, n) { // groups waiting interest by price
+  const out = [];
+  for (const e of list) { const l = out[out.length - 1]; if (l && l.price === e.price) { l.quantity += e.quantity; if (e.owner === 'trader') l.mine += e.quantity; } else { if (out.length === n) break; out.push({ price: e.price, quantity: e.quantity, mine: e.owner === 'trader' ? e.quantity : 0 }); } }
+  return out;
+}
+
+function runDays(start, seed, params, days) { // the tuning harness: one book, many days, one fixed seed
+  const b = createBook(start, seed, params);
+  const moves = [], spreads = []; let empty = 0, tests = 0, fills = 0;
+  for (let d = 0; d < days; d++) {
+    const open = b.lastPrice;
+    for (let m = 1; m < 390; m++) {
+      advance(b, d * DAY + m * MIN);
+      if (m === 30) { const lp = b.lastPrice; tests += 2;
+        submit(b, { side: 'buy', orderType: 'limit', quantity: 10, limitPrice: Math.round(lp * 0.995) });
+        submit(b, { side: 'sell', orderType: 'limit', quantity: 10, limitPrice: Math.round(lp * 1.005) }); }
+      const bb = bestBid(b), ba = bestAsk(b);
+      if (bb === null || ba === null) empty++; else spreads.push(ba - bb);
+    }
+    advance(b, (d + 1) * DAY);
+    fills += b.orders.slice(-2).filter(o => o.status === 'Filled').length;
+    moves.push(Math.abs(b.lastPrice - open) / open * 100);
+  }
+  const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length * p)]; };
+  return { medMovePct: q(moves, 0.5), p80MovePct: q(moves, 0.8), medSpread: q(spreads, 0.5), p90Spread: q(spreads, 0.9), emptyMinutes: empty, fillPct: fills / tests * 100, end: b.lastPrice };
+}
+
+// ===== Page (throwaway) =====
+const $id = id => document.getElementById(id);
+const usd = c => '$' + (c / 100).toFixed(2);
+let book, lastAction = '';
+const params = () => $id('mood').checked ? {} : { leanSigma: 0, moodShiftPct: 0 };
+function reset(start, seed) { if (start) $id('sym').value = start; if (seed) $id('seed').value = seed;
+  book = createBook(+$id('sym').value, +$id('seed').value >>> 0, params()); book.keepLog = true; book.dayOpen = book.lastPrice; lastAction = ''; render(); }
+function clockText(t) { const day = Math.floor(t / DAY) + 1, m = Math.round((t % DAY) / MIN) + 570; return 'Day ' + day + ', ' + String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+function snapshotOrders() { return book.orders.map(o => o.status + o.fills.length).join(); }
+function go(mins) { const before = { lp: book.lastPrice, n: book.tradeCount || 0, o: book.orders.map(o => ({ s: o.status, f: o.fills.length })) };
+  const target = book.time + mins * MIN; const crossesClose = Math.floor(book.time / DAY) < Math.floor(target / DAY) && target % DAY !== 0;
+  advance(book, crossesClose ? (Math.floor(book.time / DAY) + 1) * DAY : target);
+  if (book.time % DAY === 0) book.dayOpen = book.lastPrice;
+  lastAction = 'The clock moved to ' + clockText(book.time) + (book.time % DAY === 0 && book.time > 0 ? ' (the close of Day ' + book.time / DAY + ', and the next open)' : '') + '. ' + ((book.tradeCount || 0) - before.n) + ' trades happened in the book; the Last Price went ' + usd(before.lp) + ' → ' + usd(book.lastPrice) + '.' + orderChanges(before.o);
+  render(); }
+function goClose() { go(Math.round(((Math.floor(book.time / DAY) + 1) * DAY - book.time) / MIN)); }
+function orderChanges(prev) { return book.orders.map((o, i) => prev[i] && (prev[i].s !== o.status || prev[i].f !== o.fills.length) ? ' Your Order ' + o.id + ' is now ' + o.status + (o.fills.length > prev[i].f ? ' (+' + (o.fills.length - prev[i].f) + ' Fills)' : '') + '.' : '').join(''); }
+function place(side, opts) { const orderType = opts?.orderType ?? $id('otype').value, quantity = opts?.quantity ?? parseInt($id('qty').value, 10);
+  let limitPrice = opts?.limitPrice ?? Math.round(parseFloat($id('lp').value) * 100);
+  if (orderType === 'limit' && !(limitPrice > 0)) { alertLine('Type a Limit Price first.'); return; }
+  const lp0 = book.lastPrice, o = submit(book, { side, orderType, quantity, limitPrice });
+  lastAction = 'You placed Order ' + o.id + ': ' + side + ' ' + quantity + (orderType === 'market' ? ' at Market' : ' at ' + usd(limitPrice) + ' Limit') + '. It is ' + o.status + ' with ' + o.fills.length + ' Fill(s)' + (o.fills.length ? ' at ' + [...new Set(o.fills.map(f => usd(f.price)))].join(', ') : '') + '. Last Price ' + usd(lp0) + ' → ' + usd(book.lastPrice) + '.' + (o.status === 'Expired' ? ' The part the book could not fill (' + o.remaining + ') expired at once.' : '');
+  render(); return o; }
+function cancelOrder(id) { cancel(book, id); lastAction = 'You cancelled Order ' + id + '. Its earlier Fills stay.'; render(); }
+function alertLine(t) { lastAction = t; render(); }
+function pick(c) { $id('otype').value = 'limit'; $id('lpRow').style.display = 'flex'; $id('lp').value = (c / 100).toFixed(2); }
+function render() {
+  const t = book.time, atClose = t % DAY === 0 && t > 0;
+  $id('clock').textContent = clockText(t); $id('clockSub').textContent = atClose ? 'Market closed. The book is frozen until the next 09:30, when the next action happens.' : 'Market Hours: the book moves while the clock does.';
+  $id('last').textContent = usd(book.lastPrice);
+  const ch = (book.lastPrice - book.dayOpen) / book.dayOpen * 100; $id('lastSub').textContent = (ch >= 0 ? '+' : '') + ch.toFixed(2) + '% since this day\'s open (' + usd(book.dayOpen) + '); ' + ((book.lastPrice - book.startPrice) / book.startPrice * 100).toFixed(2) + '% since the start';
+  const mood = book.lean / book.p.leanMax; $id('moodLine').textContent = !$id('mood').checked ? 'Crowd mood: off' : 'Crowd mood (hidden from the Trader): ' + (Math.abs(mood) < 0.15 ? 'calm' : mood > 0 ? (mood > 0.6 ? 'buyers very keen' : 'buyers keen') : (mood < -0.6 ? 'sellers very keen' : 'sellers keen')) + ' (' + (mood * 100).toFixed(0) + '%)';
+  const asks = levels(book.asks, 10).reverse(), bids = levels(book.bids, 10), bb = bestBid(book), ba = bestAsk(book);
+  $id('spread').textContent = bb !== null && ba !== null ? '· Best Bid ' + usd(bb) + ' · Best Ask ' + usd(ba) + ' · gap ' + (ba - bb) + '¢' : '· one side is EMPTY';
+  const row = (l, cls) => '<tr class="' + (l.mine ? 'mine' : '') + '"><td class="' + cls + '">' + (cls === 'ask' ? 'Sell' : 'Buy') + '</td><td><a href="#" onclick="pick(' + l.price + ');return false" class="' + cls + '">' + usd(l.price) + '</a></td><td>' + l.quantity + '</td><td>' + (l.mine ? l.mine + ' yours' : '') + '</td></tr>';
+  $id('book').innerHTML = '<tr><th></th><th>Price</th><th>Quantity</th><th></th></tr>' + asks.map(l => row(l, 'ask')).join('') + '<tr><td colspan=4 style="text-align:center" class="mute">Last Price ' + usd(book.lastPrice) + ' · ' + (book.bids.length + book.asks.length) + ' resting Book Orders and yours</td></tr>' + bids.map(l => row(l, 'bid')).join('');
+  $id('orders').innerHTML = '<tr><th>#</th><th>Order</th><th>Status</th><th>Filled</th><th>Avg price</th><th></th></tr>' + book.orders.slice().reverse().map(o => { const fq = o.quantity - o.remaining, avg = fq ? o.fills.reduce((s, f) => s + f.price * f.quantity, 0) / fq : 0;
+    return '<tr><td>' + o.id + '</td><td>' + o.side + ' ' + o.quantity + ' ' + (o.orderType === 'market' ? 'Market' : 'Limit ' + usd(o.limitPrice)) + '<div class="mute">' + clockText(o.submittedAt) + '</div></td><td>' + o.status + '</td><td>' + fq + '/' + o.quantity + '<div class="mute">' + o.fills.length + ' Fills</div></td><td>' + (fq ? usd(Math.round(avg)) : '') + '</td><td>' + (o.status === 'Open' || o.status === 'Partially Filled' ? '<button onclick="cancelOrder(' + o.id + ')">Cancel</button>' : '') + '</td></tr>'; }).join('');
+  const recent = book.trades.slice(-12).reverse();
+  $id('trades').innerHTML = '<tr><th>Time</th><th>Price</th><th>Qty</th><th>Who</th></tr>' + recent.map(f => '<tr class="' + (f.taker !== 'book' || f.maker !== 'book' ? 'mine' : '') + '"><td>' + clockText(f.time) + '</td><td>' + usd(f.price) + '</td><td>' + f.quantity + '</td><td>' + (f.taker !== 'book' ? 'you took' : f.maker !== 'book' ? 'yours waited' : '') + '</td></tr>').join('') + '<tr><td colspan=4 class="mute">Only trades with you are kept here; ' + (book.tradeCount || 0) + ' trades in total so far.</td></tr>';
+  $id('changed').style.display = lastAction ? 'block' : 'none'; $id('changed').textContent = lastAction ? 'What just changed: ' + lastAction : '';
+}
+// trades between Book Orders aren't kept (too many); show the latest few anyway
+const _take = take; take = function (b, side, q, limit, taker) { const r = _take(b, side, q, limit, taker); if (taker === 'book' && b.keepLog) for (const f of r.fills) b.trades.push(f); if (b.trades.length > 500) b.trades.splice(0, b.trades.length - 500); return r; };
+
+// ===== Guided walkthroughs =====
+const scenarios = [
+ { name: 'Free play', text: 'Poke at the book in any order with the controls below. Try MSFT and F, and switch the crowd mood off to see the rule as it was decided in "What drives the simulated Order Book".', steps: [] },
+ { name: 'A big buy walks the book', text: 'MSFT at the first open. A Market buy for 400 is bigger than the best ask, so it fills in parts at several prices, moving the Last Price up. Watch: one Order, many Fills, status Filled, the Last Price after.', steps: [
+   ['Start MSFT, seed 42', () => reset(41000, 42)], ['Buy 400 at Market', () => place('buy', { orderType: 'market', quantity: 400 })], ['Move the clock 10 minutes', () => go(10)] ] },
+ { name: 'More than the book holds', text: 'F at the first open. A Market buy for 20,000 is more than every ask in the book. It takes everything, the rest Expires at once, and the asks side is empty for a moment. Watch: does the Last Price jump feel acceptable? Does the book recover?', steps: [
+   ['Start F, seed 42', () => reset(1000, 42)], ['Buy 20,000 at Market', () => place('buy', { orderType: 'market', quantity: 20000 })], ['Move the clock 1 minute', () => go(1)], ['Move the clock 10 minutes', () => go(10)], ['Move the clock 1 hour', () => go(60)] ] },
+ { name: 'Limit 0.5% away', text: 'MSFT. Place a Limit buy for 50, 0.5% below the Last Price, and let the day run. Target (d) says this should usually fill within the day. If it hasn\'t filled by 16:00, it Expires at the close.', steps: [
+   ['Start MSFT, seed 42', () => reset(41000, 42)], ['Move the clock 30 minutes', () => go(30)], ['Buy 50 Limit, 0.5% below the Last Price', () => place('buy', { orderType: 'limit', quantity: 50, limitPrice: Math.round(book.lastPrice * 0.995) })], ['Move the clock 1 hour', () => go(60)], ['Move the clock 1 hour', () => go(60)], ['Run to the close', () => goClose()] ] },
+ { name: 'Partial Fill, then cancel', text: 'F. A Limit sell for 3,000 at the Best Bid fills against the bids at that price, then the rest waits. Cancelling stops the rest; the Fills stay.', steps: [
+   ['Start F, seed 7', () => reset(1000, 7)], ['Sell 3,000 Limit at the Best Bid', () => place('sell', { orderType: 'limit', quantity: 3000, limitPrice: bestBid(book) })], ['Move the clock 1 minute', () => go(1)], ['Cancel that Order', () => cancelOrder(book.orders[0].id)], ['Move the clock 10 minutes (nothing more fills)', () => go(10)] ] },
+ { name: 'Overnight', text: 'KO. Run to the close: your waiting Limit Order Expires, the Book Orders stay. The next minute is the next day\'s 09:30, with the book exactly as it was left.', steps: [
+   ['Start KO, seed 42', () => reset(6000, 42)], ['Buy 20 Limit, 2% below the Last Price', () => place('buy', { orderType: 'limit', quantity: 20, limitPrice: Math.round(book.lastPrice * 0.98) })], ['Run to the close', () => goClose()], ['Move the clock 1 minute (Day 2, 09:31)', () => go(1)] ] },
+ { name: 'Tuning: the four targets', tuning: true },
+];
+let current = 0, stepAt = 0;
+function showTab(i) { current = i; stepAt = 0; const s = scenarios[i];
+  $id('tabs').innerHTML = scenarios.map((s, j) => '<button class="' + (j === i ? 'on' : '') + '" onclick="showTab(' + j + ')">' + s.name + '</button>').join('');
+  if (s.tuning) { $id('tabbody').innerHTML = tuningHtml(); return; }
+  $id('tabbody').innerHTML = '<div class="card"><p>' + s.text + '</p><div class="steps" id="steps"></div></div>'; drawSteps(); }
+function drawSteps() { const s = scenarios[current]; if (!s.steps.length) return;
+  $id('steps').innerHTML = s.steps.map((st, k) => '<button class="' + (k < stepAt ? 'done' : k === stepAt ? 'next' : '') + '" onclick="doStep(' + k + ')">' + (k + 1) + '. ' + st[0] + '</button>').join(''); }
+function doStep(k) { const s = scenarios[current]; if (k === 0) $id('mood').checked = true; if (k !== stepAt && k !== 0) return; s.steps[k][1](); stepAt = k + 1; drawSteps(); }
+
+function tuningHtml() { return '<div class="card"><p>Simulates whole days with fixed seeds, using the same code as the book above, and checks the four targets from "What drives the simulated Order Book". The Trader puts two test Limit Orders, 0.5% either side, at 10:00 each day.</p>' +
+  '<div class="row">Days <input id="tdays" value="20"> Seeds <input id="tseeds" value="1,2,3"> <label><input type="checkbox" id="tmood" checked style="width:auto"> Crowd mood on</label> <button class="primary" onclick="tune()">Run</button></div><div id="tout" class="mute">Press Run (takes a few seconds).</div></div>'; }
+function tune() { $id('tout').textContent = 'Running…'; setTimeout(() => {
+  const days = +$id('tdays').value, seeds = $id('tseeds').value.split(',').map(Number), p = $id('tmood').checked ? {} : { leanSigma: 0, moodShiftPct: 0 };
+  const rows = [['F', 1000], ['KO', 6000], ['NVDA', 12000], ['AAPL', 19000], ['MSFT', 41000]].map(([n, s]) => { const r = seeds.map(seed => runDays(s, seed, p, days)), avg = k => r.reduce((a, x) => a + x[k], 0) / r.length; return { n, move: avg('medMovePct'), p80: avg('p80MovePct'), sp: avg('medSpread'), sp90: avg('p90Spread'), empty: r.reduce((a, x) => a + x.emptyMinutes, 0), fill: avg('fillPct') }; });
+  const ok = (b, t) => '<span class="' + (b ? 'ok' : 'bad') + '">' + t + '</span>';
+  $id('tout').innerHTML = '<table><tr><th>Symbol</th><th>(a) typical day move<br>median · 80th pct</th><th>(b) gap Best Bid–Best Ask<br>median · 90th pct</th><th>(c) minutes with an empty side</th><th>(d) 0.5% Limit filled in the day</th></tr>' +
+   rows.map(r => '<tr><td>' + r.n + '</td><td>' + ok(r.move >= 0.8 && r.move <= 3, r.move.toFixed(2) + '%') + ' · ' + r.p80.toFixed(2) + '%</td><td>' + ok(r.sp <= 5, r.sp.toFixed(0) + '¢') + ' · ' + r.sp90.toFixed(0) + '¢</td><td>' + ok(r.empty === 0, r.empty) + '</td><td>' + ok(r.fill >= 50, r.fill.toFixed(0) + '%') + '</td></tr>').join('') + '</table>'; }, 20); }
+
+showTab(0); reset();
+</script></body></html>
