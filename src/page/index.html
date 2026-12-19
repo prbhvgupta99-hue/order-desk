@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Order Desk</title>
+  <link rel="stylesheet" href="/page.css">
+  <script src="/page.js" defer></script>
+</head>
+<body>
+  <header>
+    <b>Order Desk</b>
+    <span class="grp"><b id="clock">…</b> <span id="badge" class="pill">…</span> <span id="speed" class="muted"></span></span>
+  </header>
+  <div class="acct">
+    <span class="grp">Cash <b id="cash">…</b></span>
+    <span class="grp muted">− held for waiting buys <span id="held">…</span></span>
+    <span class="grp">= Buying Power <b id="buying-power">…</b> <span class="muted small">(what you can spend now)</span></span>
+    <button id="open-deposit" type="button">Deposit</button>
+  </div>
+  <p id="error" class="bad" role="alert" hidden></p>
+  <main id="symbols"></main>
+
+  <div id="deposit-drawer" class="drawer" hidden>
+    <div>
+      <h3>Deposit</h3>
+      <p class="muted">Money only goes in. There are no withdrawals.</p>
+      <form id="deposit-form">
+        <label>Amount in dollars <input name="amount" inputmode="decimal" placeholder="1000.00" autocomplete="off" required></label>
+        <button>Deposit</button>
+        <button type="button" id="close-deposit">Close</button>
+      </form>
+      <p id="deposit-error" class="bad" role="alert" hidden></p>
+    </div>
+  </div>
+</body>
+</html>
