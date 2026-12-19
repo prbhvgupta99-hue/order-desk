@@ -75,14 +75,27 @@ export type OrderRecord = {
   symbol: string;
   side: Side;
   orderType: "market" | "limit";
-  quantity: number;
-  /** Limit Orders only. */
-  limitPrice?: number;
   /** The Last Price the Order was judged against; null for an unknown Symbol. */
   lastPrice: number | null;
 } & (
-  | { verdict: "Blocked"; violations: Violation[] }
-  | { verdict: "Approved"; status: OrderStatus; filledQuantity: number; remainingQuantity: number; fills: Fill[] }
+  | {
+      verdict: "Blocked";
+      /** As submitted: null when none was entered. */
+      quantity: number | null;
+      /** Limit Orders only, as submitted: null when none was entered. */
+      limitPrice?: number | null;
+      violations: Violation[];
+    }
+  | {
+      verdict: "Approved";
+      quantity: number;
+      /** Limit Orders only. */
+      limitPrice?: number;
+      status: OrderStatus;
+      filledQuantity: number;
+      remainingQuantity: number;
+      fills: Fill[];
+    }
 );
 
 /** Plain, ordered data for the page. Money is whole cents; time is UTC epoch milliseconds. */
@@ -381,24 +394,36 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
 
     submitOrder(order) {
       const verdict = judgeOrder(order, snapshot());
-      const record: OrderRecord = {
+      const submitted = {
         id: orders.length + 1,
         submittedAt: marketClock,
         symbol: order.symbol,
         side: order.side,
         orderType: order.orderType,
-        quantity: order.quantity,
-        ...(order.orderType === "limit" ? { limitPrice: order.limitPrice } : {}),
         lastPrice: books.get(order.symbol)?.lastPrice ?? null,
-        ...(verdict.verdict === "Blocked"
-          ? { verdict: "Blocked" as const, violations: verdict.violations }
-          : { verdict: "Approved" as const, status: "Open" as const, filledQuantity: 0, remainingQuantity: order.quantity, fills: [] }),
+      };
+      if (verdict.verdict === "Blocked") {
+        const limitPrice = order.orderType === "limit" ? { limitPrice: order.limitPrice } : {};
+        const record: OrderRecord = { ...submitted, quantity: order.quantity, ...limitPrice, verdict: "Blocked", violations: verdict.violations };
+        orders.push(record);
+        return copyOrder(record);
+      }
+      // Approved, so the Rules have checked the Quantity is a whole number above 0 and any Limit Price is in whole cents.
+      const quantity = order.quantity!;
+      const limitPrice = order.orderType === "limit" ? order.limitPrice! : null;
+      const record: ApprovedRecord = {
+        ...submitted,
+        quantity,
+        ...(limitPrice === null ? {} : { limitPrice }),
+        verdict: "Approved",
+        status: "Open",
+        filledQuantity: 0,
+        remainingQuantity: quantity,
+        fills: [],
       };
       orders.push(record);
-      if (record.verdict === "Approved") {
-        if (order.orderType === "market") fillMarketOrder(record);
-        else placeLimitOrder(record, order.limitPrice);
-      }
+      if (limitPrice === null) fillMarketOrder(record);
+      else placeLimitOrder(record, limitPrice);
       return copyOrder(record);
     },
     cancel(orderId) {

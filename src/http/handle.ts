@@ -109,17 +109,24 @@ function centsField(cents: unknown): number {
 }
 
 /**
- * The shape of an Order. Only the types are checked here; whether the Order may trade
- * (known Symbol, whole Quantity, price) is for the Rules, which keep it in Order History as Blocked.
+ * The shape of an Order. Only a structurally broken body is refused here. Whether the Order may
+ * trade (known Symbol, whole Quantity, Limit Price in whole cents, Price Band) is for the Rules,
+ * which keep it in Order History as Blocked. A Quantity or Limit Price left out counts as none entered.
  */
 function orderFields({ symbol, side, orderType, quantity, limitPrice }: Record<string, unknown>): Order {
   if (typeof symbol !== "string" || symbol === "") throw new BadRequest("Choose a Symbol for the Order.");
   if (side !== "buy" && side !== "sell") throw new BadRequest("The Order must be a buy or a sell.");
   if (orderType !== "market" && orderType !== "limit") throw new BadRequest("The Order must be a Limit Order or a Market Order.");
-  if (typeof quantity !== "number") throw new BadRequest("Enter the number of shares as a number.");
-  if (orderType === "market") return { symbol, side, orderType, quantity };
-  if (typeof limitPrice !== "number" || !Number.isInteger(limitPrice)) throw new BadRequest("A Limit Order needs a price in whole cents.");
-  return { symbol, side, orderType, quantity, limitPrice };
+  const shares = numberOrNull(quantity, "The Quantity must be sent as a number, or null when none was entered.");
+  if (orderType === "market") return { symbol, side, orderType, quantity: shares };
+  const cents = numberOrNull(limitPrice, "The Limit Price must be sent as a number of cents, or null when none was entered.");
+  return { symbol, side, orderType, quantity: shares, limitPrice: cents };
+}
+
+function numberOrNull(value: unknown, refusal: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number") return value;
+  throw new BadRequest(refusal);
 }
 
 /** A clock control body is either { speed } or { jump: true }, never both. */

@@ -231,13 +231,40 @@ describe("POST /api/orders", () => {
     [{ side: "buy", orderType: "market", quantity: 1 }, "Choose a Symbol for the Order."],
     [{ symbol: "AAPL", side: "hold", orderType: "market", quantity: 1 }, "The Order must be a buy or a sell."],
     [{ symbol: "AAPL", side: "buy", orderType: "stop", quantity: 1 }, "The Order must be a Limit Order or a Market Order."],
-    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "Enter the number of shares as a number."],
-    [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 }, "A Limit Order needs a price in whole cents."],
-  ])("refuses %j with a 400 and the reason, and keeps nothing", async (body, error) => {
+    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "The Quantity must be sent as a number, or null when none was entered."],
+    [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: "100" }, "The Limit Price must be sent as a number of cents, or null when none was entered."],
+  ])("refuses a structurally broken body %j with a 400 and the reason, and keeps nothing", async (body, error) => {
     const { handle, desk, saves } = setup();
     expect(await post(handle, body)).toEqual({ status: 400, body: { error } });
     expect(desk.view().orders).toEqual([]);
     expect(saves).toEqual([]);
+  });
+});
+
+describe("POST /api/orders: whatever the page can send reaches the Rules and Order History", () => {
+  const post = (handle: ReturnType<typeof setup>["handle"], body: unknown) =>
+    handle({ method: "POST", path: "/api/orders", body: JSON.stringify(body) });
+
+  it.each([
+    ["a blank Quantity (the page sends null)", { symbol: "AAPL", side: "buy", orderType: "market", quantity: null }, "positive-whole-quantity"],
+    ["no Quantity at all", { symbol: "AAPL", side: "buy", orderType: "market" }, "positive-whole-quantity"],
+    ["a fractional Quantity", { symbol: "AAPL", side: "sell", orderType: "market", quantity: 2.5 }, "positive-whole-quantity"],
+    ["a Limit Price not in whole cents (1.234 typed)", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: 123.4 }, "whole-cent-limit-price"],
+    ["a blank Limit Price (the page sends null)", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: null }, "whole-cent-limit-price"],
+    ["no Limit Price at all", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 }, "whole-cent-limit-price"],
+  ])("keeps an Order with %s as Blocked, replies 200 and saves", async (_, body, rule) => {
+    const { handle, desk, saves } = setup();
+    const response = await post(handle, body);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ order: { id: 1, verdict: "Blocked", violations: [{ rule }] } });
+    expect(desk.view().orders).toHaveLength(1);
+    expect(saves).toHaveLength(1);
+  });
+
+  it("keeps a missing Quantity and Limit Price as null in Order History", async () => {
+    const { handle, desk } = setup();
+    await post(handle, { symbol: "AAPL", side: "buy", orderType: "limit" });
+    expect(desk.view().orders[0]).toMatchObject({ quantity: null, limitPrice: null, verdict: "Blocked" });
   });
 });
 

@@ -71,6 +71,35 @@ describe("Rule: Quantity is a whole number above 0", () => {
   it("blocks a Quantity of exactly 0", () => {
     expect(brokenRules(limitBuy({ quantity: 0 }))).toEqual(["positive-whole-quantity"]);
   });
+
+  it("blocks an Order with no Quantity entered (blank, or not a number), in plain words", () => {
+    expect(brokenRules(limitBuy({ quantity: null }))).toEqual(["positive-whole-quantity"]);
+    expect(reasons(limitBuy({ quantity: null }))).toEqual(["Enter the number of shares as a whole number above 0."]);
+  });
+
+  it("does not judge Buying Power or Available Quantity without a Quantity", () => {
+    expect(brokenRules(limitBuy({ quantity: null }), snapshot({ buyingPower: 0 }))).toEqual(["positive-whole-quantity"]);
+    expect(brokenRules(limitBuy({ side: "sell", quantity: null }), snapshot({ availableQuantity: new Map() }))).toEqual(["positive-whole-quantity"]);
+  });
+});
+
+describe("Rule: a Limit Order has a Limit Price in whole cents", () => {
+  it("blocks a Limit Price that is not whole cents, in plain words", () => {
+    expect(brokenRules(limitBuy({ limitPrice: 10000.4 }))).toEqual(["whole-cent-limit-price"]);
+    expect(reasons(limitBuy({ limitPrice: 10000.4 }))).toEqual(["Enter the Limit Price in dollars and whole cents, for example 189.50."]);
+  });
+
+  it("blocks a Limit Order with no Limit Price entered (blank, or not a number)", () => {
+    expect(reasons(limitBuy({ limitPrice: null }))).toEqual(["Enter the Limit Price in dollars and whole cents, for example 189.50."]);
+  });
+
+  it("does not judge the Price Band or Buying Power without a Limit Price in whole cents", () => {
+    expect(brokenRules(limitBuy({ limitPrice: 1.5 }), snapshot({ buyingPower: 0 }))).toEqual(["whole-cent-limit-price"]);
+  });
+
+  it("is not a Rule for a Market Order", () => {
+    expect(judgeOrder({ symbol: "AAPL", side: "buy", orderType: "market", quantity: 1 }, snapshot())).toEqual({ verdict: "Approved" });
+  });
 });
 
 describe("Rule: Limit Price within the Price Band", () => {
