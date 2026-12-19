@@ -20,12 +20,61 @@ let selected = "AAPL";
 const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const orNone = (cents) => (cents === null ? "none" : money(cents));
 
-function renderTabs(symbols) {
+function renderTabs(symbols, holdings) {
   el("tabs").innerHTML = symbols
-    .map((s) =>
-      '<button type="button" class="tab' + (s.symbol === selected ? " on" : "") + '" data-symbol="' + esc(s.symbol) + '">' +
-      "<b>" + esc(s.symbol) + '</b> <span class="muted small">' + esc(s.name) + "</span> " + money(s.lastPrice) + "</button>")
+    .map((s) => {
+      const holding = holdings.find((h) => h.symbol === s.symbol);
+      return '<button type="button" class="tab' + (s.symbol === selected ? " on" : "") + '" data-symbol="' + esc(s.symbol) + '">' +
+        "<b>" + esc(s.symbol) + '</b> <span class="muted small">' + esc(s.name) + "</span> " + money(s.lastPrice) +
+        (holding ? ' <span class="pill" title="You own ' + holding.quantity + '">' + holding.quantity + "</span>" : "") + "</button>";
+    })
     .join("");
+}
+
+function renderHoldings(snapshot) {
+  el("holdings").innerHTML = snapshot.holdings.length === 0
+    ? 'Holdings: <span class="muted">none yet</span>'
+    : "Holdings: " + snapshot.holdings.map((h) => "<b>" + h.quantity + " " + esc(h.symbol) + "</b> (" + money(h.value) + ")").join(" · ") +
+      " · total <b>" + money(snapshot.holdingsTotal) + "</b>";
+}
+
+// --- Orders ---
+
+const statusOf = (order) => (order.verdict === "Blocked" ? "Blocked" : order.status);
+const pill = (text) => '<span class="pill ' + esc(text.split(" ")[0]) + '">' + esc(text) + "</span>";
+const timeFormat = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const orderText = (order) =>
+  esc(order.side) + " " + esc(order.quantity) + " " + esc(order.symbol) + " " +
+  (order.orderType === "limit" ? "@ " + money(order.limitPrice) : "at market");
+const fillsText = (order) =>
+  order.verdict === "Approved" ? order.fills.map((f) => f.quantity + "@" + money(f.price)).join(", ") : "";
+const violationsList = (order) =>
+  order.verdict === "Blocked" ? '<ul class="violations bad small">' + order.violations.map((v) => "<li>" + esc(v.reason) + "</li>").join("") + "</ul>" : "";
+
+function renderVerdict(order) {
+  el("verdict").innerHTML = !order ? "" :
+    "<p>" + pill(order.verdict) + " #" + order.id + " " + orderText(order) + "</p>" +
+    (order.verdict === "Blocked" ? violationsList(order) : "<p>→ " + pill(order.status) +
+      (order.fills.length ? ' <span class="small">' + fillsText(order) + "</span>" : "") + "</p>");
+}
+
+// The All Orders list is a <details> that is never re-rendered, only its contents, so it stays open across refreshes.
+function renderOrders(snapshot) {
+  const mine = snapshot.orders.filter((o) => o.symbol === selected);
+  const holding = snapshot.holdings.find((h) => h.symbol === selected);
+  el("symbol-orders").innerHTML =
+    "<h3>" + esc(selected) + ": holding " + (holding ? holding.quantity + " (" + money(holding.value) + ")" : "0") + "</h3>" +
+    (mine.length === 0 ? '<p class="muted">No Orders in ' + esc(selected) + " yet.</p>" :
+      '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Order</th><th>Verdict / Status</th><th>Fills</th></tr></thead><tbody>' +
+      mine.map((o) =>
+        "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" +
+        pill(statusOf(o)) + violationsList(o) + "</td><td class=\"small\">" + fillsText(o) + "</td></tr>").join("") +
+      "</tbody></table>");
+  el("all-orders").querySelector("summary").textContent = "All Orders (" + snapshot.orders.length + ")";
+  el("all-orders-list").innerHTML = snapshot.orders.length === 0 ? '<p class="muted">No Orders yet.</p>' :
+    '<table class="orders"><tbody>' +
+    snapshot.orders.map((o) => "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" + pill(statusOf(o)) + "</td></tr>").join("") +
+    "</tbody></table>";
 }
 
 function renderBook(symbols) {
@@ -48,6 +97,8 @@ el("tabs").addEventListener("click", (event) => {
   const tab = event.target.closest("[data-symbol]");
   if (!tab) return;
   selected = tab.dataset.symbol;
+  renderVerdict(null);
+  showError("order-error", "");
   if (lastSnapshot) render(lastSnapshot);
 });
 
@@ -55,8 +106,12 @@ let lastSnapshot = null;
 
 function render(snapshot) {
   lastSnapshot = snapshot;
-  renderTabs(snapshot.symbols);
+  renderTabs(snapshot.symbols, snapshot.holdings);
   renderBook(snapshot.symbols);
+  renderHoldings(snapshot);
+  renderOrders(snapshot);
+  el("buy").textContent = "Buy " + selected;
+  el("sell").textContent = "Sell " + selected;
   el("clock").textContent = clockText(snapshot.marketClock);
   el("badge").textContent = snapshot.marketOpen ? "Market open" : "Market closed";
   el("badge").className = "pill " + (snapshot.marketOpen ? "open" : "closed");
@@ -141,6 +196,37 @@ el("speed-buttons").addEventListener("click", (event) => {
   if (button) clockControl({ speed: Number(button.dataset.speed) });
 });
 el("jump").addEventListener("click", () => clockControl({ jump: true }));
+
+// The Limit Price box is hidden for a Market Order.
+const orderForm = el("order-form");
+function showLimitPriceBox() {
+  el("limit-price-box").hidden = orderForm.orderType.value === "market";
+}
+orderForm.orderType.addEventListener("change", showLimitPriceBox);
+showLimitPriceBox();
+
+orderForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const orderType = orderForm.orderType.value;
+  const quantityText = orderForm.quantity.value.trim();
+  const order = {
+    symbol: selected,
+    side: event.submitter ? event.submitter.value : "buy",
+    orderType,
+    // Sent as typed, so the Rules explain a bad Quantity.
+    quantity: quantityText === "" ? NaN : Number(quantityText),
+  };
+  if (orderType === "limit") order.limitPrice = toCents(orderForm.limitPrice.value);
+  try {
+    const { order: kept, snapshot } = await api("POST", "/api/orders", order);
+    showError("order-error", "");
+    renderVerdict(kept);
+    render(snapshot);
+  } catch (error) {
+    renderVerdict(null);
+    showError("order-error", error.message);
+  }
+});
 
 poll();
 setInterval(poll, 1000);

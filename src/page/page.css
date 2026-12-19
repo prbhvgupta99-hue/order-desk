@@ -8,7 +8,19 @@ header{display:flex;gap:24px;flex-wrap:wrap;align-items:center;padding:10px 16px
 .grp{white-space:nowrap}
 .acct{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;padding:4px 16px 8px;background:#fff;border-bottom:1px solid #ddd}
 #error{padding:0 16px}
-main{padding:16px}
+main{padding:16px;display:grid;grid-template-columns:320px 1fr;gap:16px;align-items:start}
+.left,.right{display:grid;gap:16px}
+.card.wide{max-width:none}
+.row{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+#limit-price-box[hidden]{display:none}
+button.buy{background:#137333;color:#fff;border:0;padding:6px 12px;border-radius:4px}
+button.sell{background:#b3261e;color:#fff;border:0;padding:6px 12px;border-radius:4px}
+.pill.Approved,.pill.Filled{background:#e6f4ea;color:#137333}.pill.Blocked{background:#fce8e6;color:#b3261e}
+.pill.Open,.pill.Partially{background:#e8f0fe;color:#1a56c4}.pill.Cancelled,.pill.Expired{background:#eee;color:#555}
+.orders{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.orders th,.orders td{padding:3px 6px;text-align:left;border-bottom:1px solid #eee;vertical-align:top}
+.violations{margin:4px 0 0;padding-left:18px}
+#all-orders summary{cursor:pointer;font-weight:600}
 .drawer{position:fixed;inset:0;background:#0005;display:flex;justify-content:flex-end;z-index:50}
 .drawer[hidden]{display:none}
 .drawer>div{background:#fff;width:340px;padding:20px}
