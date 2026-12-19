@@ -80,7 +80,7 @@ An **Order**'s **Quantity** minus its **Filled Quantity**.
 _Avoid_: Leaves quantity, open quantity
 
 **Submitted At**:
-The moment the **Trader** submits an **Order**. **Rules** judge the **Order** as of this moment.
+The moment, on the **Market Clock**, the **Trader** submits an **Order**. **Rules** judge the **Order** as of this moment.
 
 ### Market
 
@@ -97,7 +97,7 @@ The range of **Limit Prices** that are allowed: the **Last Price** plus or minus
 _Avoid_: Price collar, limit range
 
 **Order Book**:
-The waiting buy and sell interest for one **Symbol**: the **Trader**'s waiting **Orders** plus **Book Orders**. It changes on its own during **Market Hours**. Better prices fill first, and at the same price, whoever waited longer fills first.
+The waiting buy and sell interest for one **Symbol**: the **Trader**'s waiting **Orders** plus **Book Orders**. It changes on its own during **Market Hours** and is frozen outside them: nothing arrives, leaves or fills, and the **Last Price** stays put. Better prices fill first, and at the same price, whoever waited longer fills first.
 _Avoid_: Exchange, depth
 
 **Book Order**:
@@ -113,8 +113,12 @@ The lowest sell price waiting in an **Order Book**.
 _Avoid_: Offer, top of book
 
 **Market Hours**:
-09:30 to 16:00 America/New_York, Monday to Friday. There is no holiday calendar.
+From 09:30 up to, but not including, 16:00 America/New_York, Monday to Friday, read on the **Market Clock**. There is no holiday calendar. Outside **Market Hours** the **Order Book** is frozen and every **Order** submitted is **Blocked**.
 _Avoid_: Trading session
+
+**Market Clock**:
+Order Desk's own clock, which says what time it is in America/New_York. It is not the real time, and it only moves forward. It starts at the next open after the real time when Order Desk is first used, and it stands still while Order Desk is closed. **Submitted At**, **Fills**, expiry and **Market Hours** all go by it.
+_Avoid_: System time, wall clock, now
 
 ### Checking
 
@@ -140,7 +144,7 @@ _Avoid_: Journal, transaction log
 One line in the **Ledger**: a **Deposit** or a **Fill**.
 
 **Deposit**:
-Money the **Trader** puts in, at the start or later. Money never leaves; there is no withdrawal.
+Money the **Trader** puts in, at the start or later, at any time of day, inside or outside **Market Hours**. Money never leaves; there is no withdrawal.
 _Avoid_: Funding, top-up
 
 **Cash**:
