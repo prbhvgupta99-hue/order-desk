@@ -9,7 +9,17 @@
 <body>
   <header>
     <b>Order Desk</b>
-    <span class="grp"><b id="clock">…</b> <span id="badge" class="pill">…</span> <span id="speed" class="muted"></span></span>
+    <span class="grp"><b id="clock">…</b> <span id="badge" class="pill">…</span> </span>
+    <span class="grp" id="clock-controls">
+      <span id="speed-buttons" hidden>
+        <button type="button" data-speed="0" title="Pause">⏸</button>
+        <button type="button" data-speed="1">1×</button>
+        <button type="button" data-speed="10">10×</button>
+        <button type="button" data-speed="60">60×</button>
+        <button type="button" data-speed="600">600×</button>
+      </span>
+      <button type="button" id="jump" hidden>Jump to next open</button>
+    </span>
   </header>
   <div class="acct">
     <span class="grp">Cash <b id="cash">…</b></span>

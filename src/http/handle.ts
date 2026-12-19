@@ -1,4 +1,4 @@
-import type { ClockDriver } from "../clock-driver/clock-driver.js";
+import { SPEEDS, type ClockDriver, type Speed } from "../clock-driver/clock-driver.js";
 import type { Desk, DeskView } from "../desk/desk.js";
 
 export type HttpRequest = { method: string; path: string; body?: string };
@@ -9,7 +9,7 @@ export type DeskSnapshot = DeskView & { speed: number };
 
 export type HandlerOptions = {
   desk: Desk;
-  driver: Pick<ClockDriver, "tick" | "speed">;
+  driver: ClockDriver;
   /** Saves the desk. Every route that changes the desk awaits it before replying. */
   save: () => void | Promise<void>;
 };
@@ -43,6 +43,10 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
       const { cents } = jsonObject(request.body);
       return traderAction(() => desk.deposit(centsField(cents)));
     },
+    "POST /api/clock": async (request) => {
+      const control = clockControl(jsonObject(request.body));
+      return traderAction(() => (control === "jump" ? driver.jumpToNextOpen() : driver.setSpeed(control)));
+    },
   };
 
   return async (request) => {
@@ -73,4 +77,17 @@ function centsField(cents: unknown): number {
   if (typeof cents === "number") return cents;
   const shown = cents === undefined ? "missing" : `${JSON.stringify(cents)} cents`;
   throw new BadRequest(`A Deposit must be a whole number of cents above 0, but it was ${shown}.`);
+}
+
+/** A clock control body is either { speed } or { jump: true }, never both. */
+function clockControl({ speed, jump }: Record<string, unknown>): Speed | "jump" {
+  if ((speed === undefined) === (jump === undefined) || (jump !== undefined && jump !== true)) {
+    throw new BadRequest("Send either a speed or jump: true.");
+  }
+  if (jump === true) return "jump";
+  const known = SPEEDS.find((s) => s === speed);
+  if (known === undefined) {
+    throw new BadRequest(`The speed must be 0 (paused), 1, 10, 60 or 600, but it was ${JSON.stringify(speed)}.`);
+  }
+  return known;
 }
