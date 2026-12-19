@@ -13,9 +13,15 @@ export type Snapshot = {
   availableQuantity: ReadonlyMap<string, number>;
   /** Waiting sell interest per Symbol, best price first. */
   asks: ReadonlyMap<string, readonly { price: number; quantity: number }[]>;
+  /** How many shares of each Symbol the Trader owns, before any holds. */
+  holdings: ReadonlyMap<string, number>;
+  /** Whether Submitted At falls inside Market Hours. */
+  marketOpen: boolean;
 };
 
-export type RuleName = "known-symbol" | "positive-whole-quantity" | "price-band" | "buying-power" | "available-quantity";
+export type RuleName =
+  | "market-open"
+  | "known-symbol" | "positive-whole-quantity" | "price-band" | "buying-power" | "available-quantity";
 
 export type Violation = { rule: RuleName; reason: string };
 
@@ -25,15 +31,22 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
   const violations: Violation[] = [];
   const lastPrice = snapshot.lastPrices.get(order.symbol);
 
+  if (!snapshot.marketOpen) {
+    violations.push({
+      rule: "market-open",
+      reason: "The market is closed. Orders can be placed from 9:30 a.m. to 4:00 p.m. New York time, Monday to Friday.",
+    });
+  }
+
   if (lastPrice === undefined) {
-    violations.push({ rule: "known-symbol", reason: `${order.symbol} is not a known Symbol` });
+    violations.push({ rule: "known-symbol", reason: `${order.symbol} is not a stock you can trade here.` });
   }
 
   const quantityIsValid = Number.isInteger(order.quantity) && order.quantity > 0;
   if (!quantityIsValid) {
     violations.push({
       rule: "positive-whole-quantity",
-      reason: `Quantity must be a whole number of shares above 0, got ${order.quantity}`,
+      reason: `The number of shares must be a whole number above 0, but you entered ${order.quantity}.`,
     });
   }
 
@@ -44,7 +57,9 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
     if (order.limitPrice < low || order.limitPrice > high) {
       violations.push({
         rule: "price-band",
-        reason: `Limit Price ${order.limitPrice} is outside the Price Band ${low} to ${high}`,
+        reason:
+          `Your price of ${dollars(order.limitPrice)} is too far from ${order.symbol}'s latest trade at ${dollars(lastPrice)}. ` +
+          `Choose a price from ${dollars(low)} to ${dollars(high)}.`,
       });
     }
   }
@@ -57,7 +72,7 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
     if (cost > snapshot.buyingPower) {
       violations.push({
         rule: "buying-power",
-        reason: `Cost ${cost} is more than Buying Power ${snapshot.buyingPower}`,
+        reason: `This buy would cost ${dollars(cost)}, but you can spend only ${dollars(snapshot.buyingPower)} right now.`,
       });
     }
   }
@@ -65,14 +80,31 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
   if (canJudgeHoldingsAndCash && order.side === "sell") {
     const available = snapshot.availableQuantity.get(order.symbol) ?? 0;
     if (order.quantity > available) {
-      violations.push({
-        rule: "available-quantity",
-        reason: `Selling ${order.quantity} but only ${available} ${order.symbol} available`,
-      });
+      const holding = snapshot.holdings.get(order.symbol) ?? 0;
+      violations.push({ rule: "available-quantity", reason: availableQuantityReason(order.symbol, holding, available) });
     }
   }
 
   return violations.length === 0 ? { verdict: "Approved" } : { verdict: "Blocked", violations };
+}
+
+/** Why a sell does not fit: what is owned, what waiting sells already hold, and what is left. */
+function availableQuantityReason(symbol: string, holding: number, available: number): string {
+  const held = holding - available;
+  if (holding === 0) return `You don't own any ${symbol}, so you can't sell it.`;
+  if (held === 0) return `You own ${holding} ${symbol}, so you can sell at most ${available}.`;
+  if (available === 0) {
+    return `You own ${holding} ${symbol}, but all ${holding} are already in waiting sell Orders, so you can't sell any more.`;
+  }
+  return `You own ${holding} ${symbol}, but ${held} are already in waiting sell Orders, so you can sell at most ${available} more.`;
+}
+
+/** Whole cents as dollars, for example 123456 as "$1,234.56". */
+function dollars(cents: number): string {
+  const whole = Math.floor(cents / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `$${whole}.${(cents % 100).toString().padStart(2, "0")}`;
 }
 
 /** What a buy takes from Buying Power at Submitted At. */
