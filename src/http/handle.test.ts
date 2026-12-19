@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDesk } from "../desk/desk.js";
-import type { ClockDriver } from "../clock-driver/clock-driver.js";
+import { createClockDriver, type ClockDriver } from "../clock-driver/clock-driver.js";
 import { createHandler } from "./handle.js";
 
 const open = Date.parse("2026-12-16T14:30:00Z");
@@ -11,6 +11,8 @@ function setup() {
   const driver: ClockDriver = {
     tick: () => desk.advance(desk.view().marketClock + 60_000),
     speed: () => 1,
+    setSpeed: () => {},
+    jumpToNextOpen: () => {},
   };
   const saves: number[] = [];
   const save = () => {
@@ -54,7 +56,7 @@ describe("POST /api/deposits", () => {
 
   it("saves the desk after the Deposit and before it replies", async () => {
     const desk = createDesk({ startAt: open, bookOrders: { kind: "none" } });
-    const driver: ClockDriver = { tick: () => {}, speed: () => 1 };
+    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     let finishSave = () => {};
     const savedCash: number[] = [];
     const save = () =>
@@ -96,6 +98,69 @@ describe("POST /api/deposits", () => {
       status: 400,
       body: { error: "The request body must be JSON." },
     });
+  });
+});
+
+describe("POST /api/clock", () => {
+  const close = Date.parse("2026-12-16T21:00:00Z");
+  const nextOpenAfterClose = Date.parse("2026-12-17T14:30:00Z");
+
+  /** The real clock driver on a fake now(), so the route is tested end to end without a port. */
+  function clockSetup(startAt: number) {
+    let realTime = 0;
+    const desk = createDesk({ startAt, bookOrders: { kind: "none" } });
+    const driver = createClockDriver({ now: () => realTime, desk });
+    let saves = 0;
+    const handle = createHandler({ desk, driver, save: () => void saves++ });
+    const post = (body: unknown) => handle({ method: "POST", path: "/api/clock", body: JSON.stringify(body) });
+    return { desk, post, pass: (ms: number) => (realTime += ms), saves: () => saves };
+  }
+
+  it.each([0, 1, 10, 60, 600])("sets the speed to %i and replies with the new snapshot showing it", async (speed) => {
+    const { post } = clockSetup(open);
+    expect(await post({ speed })).toEqual({
+      status: 200,
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, speed },
+    });
+  });
+
+  it("brings the desk up to now at the old speed before changing it", async () => {
+    const { post, pass } = clockSetup(open);
+    pass(2_000);
+    const response = await post({ speed: 60 });
+    expect(response.body).toMatchObject({ marketClock: open + 2_000, speed: 60 });
+  });
+
+  it("jumps to the next open while the market is closed, and saves", async () => {
+    const { post, saves } = clockSetup(close);
+    expect(await post({ jump: true })).toEqual({
+      status: 200,
+      body: { marketClock: nextOpenAfterClose, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, speed: 1 },
+    });
+    expect(saves()).toBe(1);
+  });
+
+  it("refuses a jump while the market is open, with the reason", async () => {
+    const { post, desk, saves } = clockSetup(open);
+    expect(await post({ jump: true })).toEqual({
+      status: 400,
+      body: {
+        error: "The market is open, so there is nothing to jump over. Jump to next open only works while the market is closed.",
+      },
+    });
+    expect(desk.view().marketClock).toBe(open);
+    expect(saves()).toBe(0);
+  });
+
+  it.each([
+    [{ speed: 5 }, "The speed must be 0 (paused), 1, 10, 60 or 600, but it was 5."],
+    [{ speed: "10" }, "The speed must be 0 (paused), 1, 10, 60 or 600, but it was \"10\"."],
+    [{}, "Send either a speed or jump: true."],
+    [{ speed: 10, jump: true }, "Send either a speed or jump: true."],
+    [{ jump: false }, "Send either a speed or jump: true."],
+  ])("refuses %j with a 400 and the reason", async (body, error) => {
+    const { post } = clockSetup(open);
+    expect(await post(body)).toEqual({ status: 400, body: { error } });
   });
 });
 

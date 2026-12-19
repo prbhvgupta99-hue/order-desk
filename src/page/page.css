@@ -13,3 +13,6 @@ main{padding:16px}
 .drawer[hidden]{display:none}
 .drawer>div{background:#fff;width:340px;padding:20px}
 .drawer form{display:grid;gap:8px}
+#clock-controls [hidden]{display:none}
+#speed-buttons button{min-width:44px}
+#speed-buttons button.current{font-weight:700;text-decoration:underline}

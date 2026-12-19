@@ -18,7 +18,12 @@ function render(snapshot) {
   el("clock").textContent = clockText(snapshot.marketClock);
   el("badge").textContent = snapshot.marketOpen ? "Market open" : "Market closed";
   el("badge").className = "pill " + (snapshot.marketOpen ? "open" : "closed");
-  el("speed").textContent = snapshot.speed === 0 ? "Paused" : snapshot.speed + "×";
+  // Speed buttons while open; "Jump to next open" in their place while closed.
+  el("speed-buttons").hidden = !snapshot.marketOpen;
+  el("jump").hidden = snapshot.marketOpen;
+  for (const button of el("speed-buttons").querySelectorAll("button")) {
+    button.classList.toggle("current", Number(button.dataset.speed) === snapshot.speed);
+  }
   el("cash").textContent = money(snapshot.cash);
   el("held").textContent = money(snapshot.heldForWaitingBuys);
   el("buying-power").textContent = money(snapshot.buyingPower);
@@ -79,6 +84,21 @@ el("deposit-form").addEventListener("submit", async (event) => {
     showError("deposit-error", error.message);
   }
 });
+
+async function clockControl(body) {
+  try {
+    render(await api("POST", "/api/clock", body));
+    showError("error", "");
+  } catch (error) {
+    showError("error", error.message);
+  }
+}
+
+el("speed-buttons").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button) clockControl({ speed: Number(button.dataset.speed) });
+});
+el("jump").addEventListener("click", () => clockControl({ jump: true }));
 
 poll();
 setInterval(poll, 1000);
