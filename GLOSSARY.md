@@ -117,7 +117,7 @@ From 09:30 up to, but not including, 16:00 America/New_York, Monday to Friday, r
 _Avoid_: Trading session
 
 **Market Clock**:
-Order Desk's own clock, which says what time it is in America/New_York. It is not the real time, and it only moves forward. It starts at the next open after the real time when Order Desk is first used, and it stands still while Order Desk is closed. **Submitted At**, **Fills**, expiry and **Market Hours** all go by it.
+Order Desk's own clock, which says what time it is in America/New_York. It is not the real time, and it only moves forward. It starts at the next open after the real time when Order Desk is first used, and it stands still while Order Desk is not running. **Submitted At**, **Fills**, expiry and **Market Hours** all go by it.
 _Avoid_: System time, wall clock, now
 
 ### Checking
