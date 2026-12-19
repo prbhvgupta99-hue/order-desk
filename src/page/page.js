@@ -53,6 +53,10 @@ const quantities = (order) =>
   order.verdict === "Approved"
     ? { filled: order.filledQuantity, remaining: order.remainingQuantity, text: order.filledQuantity + " filled, " + order.remainingQuantity + " remaining" }
     : { filled: "", remaining: "", text: "" };
+// A Cancel button on each Order that is still waiting (Open or Partially Filled).
+const isWaiting = (order) => order.verdict === "Approved" && (order.status === "Open" || order.status === "Partially Filled");
+const cancelButton = (order) =>
+  isWaiting(order) ? '<button type="button" class="cancel" data-cancel="' + order.id + '">Cancel</button>' : "";
 const violationsList = (order) =>
   order.verdict === "Blocked" ? '<ul class="violations bad small">' + order.violations.map((v) => "<li>" + esc(v.reason) + "</li>").join("") + "</ul>" : "";
 
@@ -70,15 +74,15 @@ function renderOrders(snapshot) {
   el("symbol-orders").innerHTML =
     "<h3>" + esc(selected) + ": holding " + (holding ? holding.quantity + " (" + money(holding.value) + ")" : "0") + "</h3>" +
     (mine.length === 0 ? '<p class="muted">No Orders in ' + esc(selected) + " yet.</p>" :
-      '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Order</th><th>Verdict / Status</th><th>Filled</th><th>Remaining</th><th>Fills</th></tr></thead><tbody>' +
+      '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Order</th><th>Verdict / Status</th><th>Filled</th><th>Remaining</th><th>Fills</th><th></th></tr></thead><tbody>' +
       mine.map((o) =>
         "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" +
-        pill(statusOf(o)) + violationsList(o) + "</td><td>" + quantities(o).filled + "</td><td>" + quantities(o).remaining + "</td><td class=\"small\">" + fillsText(o) + "</td></tr>").join("") +
+        pill(statusOf(o)) + violationsList(o) + "</td><td>" + quantities(o).filled + "</td><td>" + quantities(o).remaining + "</td><td class=\"small\">" + fillsText(o) + "</td><td>" + cancelButton(o) + "</td></tr>").join("") +
       "</tbody></table>");
   el("all-orders").querySelector("summary").textContent = "All Orders (" + snapshot.orders.length + ")";
   el("all-orders-list").innerHTML = snapshot.orders.length === 0 ? '<p class="muted">No Orders yet.</p>' :
     '<table class="orders"><tbody>' +
-    snapshot.orders.map((o) => "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" + pill(statusOf(o)) + "</td><td class=\"small\">" + quantities(o).text + "</td></tr>").join("") +
+    snapshot.orders.map((o) => "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" + pill(statusOf(o)) + "</td><td class=\"small\">" + quantities(o).text + "</td><td>" + cancelButton(o) + "</td></tr>").join("") +
     "</tbody></table>";
 }
 
@@ -114,6 +118,7 @@ el("tabs").addEventListener("click", (event) => {
   selected = tab.dataset.symbol;
   renderVerdict(null);
   showError("order-error", "");
+  showError("cancel-error", "");
   if (lastSnapshot) render(lastSnapshot);
 });
 
@@ -242,6 +247,21 @@ orderForm.addEventListener("submit", async (event) => {
     showError("order-error", error.message);
   }
 });
+
+// Cancel, from the Symbol's Orders or the All Orders list. A failed cancel shows why, above the Orders.
+async function cancelOrder(event) {
+  const button = event.target.closest("[data-cancel]");
+  if (!button) return;
+  try {
+    const { snapshot } = await api("POST", "/api/orders/" + button.dataset.cancel + "/cancel");
+    showError("cancel-error", "");
+    render(snapshot);
+  } catch (error) {
+    showError("cancel-error", error.message);
+  }
+}
+el("symbol-orders").addEventListener("click", cancelOrder);
+el("all-orders-list").addEventListener("click", cancelOrder);
 
 poll();
 setInterval(poll, 1000);

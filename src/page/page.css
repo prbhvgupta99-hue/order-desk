@@ -19,6 +19,8 @@ button.sell{background:#b3261e;color:#fff;border:0;padding:6px 12px;border-radiu
 .pill.Open,.pill.Partially{background:#e8f0fe;color:#1a56c4}.pill.Cancelled,.pill.Expired{background:#eee;color:#555}
 .orders{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .orders th,.orders td{padding:3px 6px;text-align:left;border-bottom:1px solid #eee;vertical-align:top}
+button.cancel{font-size:12px;padding:1px 8px}
+#cancel-error{margin:0}
 .violations{margin:4px 0 0;padding-left:18px}
 #all-orders summary{cursor:pointer;font-weight:600}
 .drawer{position:fixed;inset:0;background:#0005;display:flex;justify-content:flex-end;z-index:50}

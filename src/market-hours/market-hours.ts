@@ -91,6 +91,15 @@ export function afterOpenTime(from: number, openMs: number): number {
   }
 }
 
+/**
+ * 16:00:00 America/New_York on the New York calendar day of `time`: the close of the day.
+ * The desk uses it to Expire waiting Orders at the close of the day they were submitted.
+ */
+export function closeOf(time: number): number {
+  const { year, month, day } = inNewYork(time);
+  return openOn(year, month, day) + SESSION_MS;
+}
+
 /** 09:30:00 America/New_York on a calendar date (day may run past the month's end). */
 function openOn(year: number, month: number, day: number): number {
   // The same wall-clock reading as if New York were UTC, then corrected by New York's offset.

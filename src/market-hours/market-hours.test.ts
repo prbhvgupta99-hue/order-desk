@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterOpenTime, isMarketHours, nextOpen, openTimeBetween } from "./market-hours.js";
+import { afterOpenTime, closeOf, isMarketHours, nextOpen, openTimeBetween } from "./market-hours.js";
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -143,5 +143,20 @@ describe("afterOpenTime", () => {
   it("keeps the session at 6.5 hours across the daylight saving change", () => {
     // Friday 2026-03-06 15:00 EST plus 90 minutes is Monday 2026-03-09 10:00 EDT (14:00Z).
     expect(afterOpenTime(at("2026-03-06T20:00:00Z"), 90 * MINUTE)).toBe(at("2026-03-09T14:00:00Z"));
+  });
+});
+
+describe("closeOf", () => {
+  it("is 16:00:00 New York on the same day, from the open and from just before the close (EST)", () => {
+    expect(closeOf(at("2026-12-16T14:30:00Z"))).toBe(at("2026-12-16T21:00:00Z"));
+    expect(closeOf(at("2026-12-16T20:59:59.999Z"))).toBe(at("2026-12-16T21:00:00Z"));
+  });
+  it("is 20:00Z on a day on daylight saving time (EDT)", () => {
+    expect(closeOf(at("2026-03-09T13:30:00Z"))).toBe(at("2026-03-09T20:00:00Z"));
+    expect(closeOf(at("2026-10-30T19:00:00Z"))).toBe(at("2026-10-30T20:00:00Z"));
+  });
+  it("goes by the New York date, not the UTC date", () => {
+    // 2026-12-16 23:30 New York is already the 17th in UTC.
+    expect(closeOf(at("2026-12-17T04:30:00Z"))).toBe(at("2026-12-16T21:00:00Z"));
   });
 });

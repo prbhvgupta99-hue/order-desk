@@ -1,7 +1,7 @@
-import { afterOpenTime, isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
+import { afterOpenTime, closeOf, isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
 import { judgeOrder, type Order, type Side, type Snapshot, type Violation } from "../rules/judge-order.js";
 import { restingPrice, type BookOrder } from "./book-order-generator.js";
-import { bestAsk, bestBid, createOrderBook, levels, rest, removeLeft, take, type OrderBook, type PriceLevel, type Trade } from "./order-book.js";
+import { bestAsk, bestBid, createOrderBook, levels, removeOrder, rest, removeLeft, take, type OrderBook, type PriceLevel, type Trade } from "./order-book.js";
 import { SYMBOLS } from "./symbols.js";
 
 export { SYMBOLS } from "./symbols.js";
@@ -105,6 +105,11 @@ export type Desk = {
   deposit(cents: number): void;
   /** Judges the Order by the Rules at the desk's current Market Clock time and keeps it in Order History. */
   submitOrder(order: Order): OrderRecord;
+  /**
+   * Stops what is still waiting of an Open or Partially Filled Order, at the desk's current Market Clock time:
+   * it becomes Cancelled, keeps its earlier Fills and releases its holds. Throws for any other Order.
+   */
+  cancel(orderId: number): OrderRecord;
   view(): DeskView;
 };
 
@@ -244,6 +249,25 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
       rest(book, order.side, { price: limitPrice, quantity: order.remainingQuantity, leavesAt: Infinity, orderId: order.id });
     }
   }
+  /** Ends a waiting Order (Cancelled or Expired): it leaves its book, keeping its Fills, so its holds go. */
+  function stopWaiting(order: ApprovedRecord, status: "Cancelled" | "Expired") {
+    removeOrder(bookOf(order.symbol), order.id);
+    order.status = status;
+  }
+
+  /** Moves the Market Clock to `to` and runs the Book Orders up to it. */
+  function moveTo(to: number) {
+    from = { marketClock, openTime };
+    openTime += openTimeBetween(marketClock, to);
+    marketClock = to;
+    catchUp();
+  }
+  /** The earliest close at which a waiting Order Expires: 16:00:00 on the day it was submitted. */
+  function nextExpiry(): number | null {
+    const closes = waitingOrders().map((o) => closeOf(o.submittedAt));
+    return closes.length === 0 ? null : Math.min(...closes);
+  }
+
   return {
     advance(toMarketTime) {
       if (toMarketTime < marketClock) {
@@ -251,10 +275,14 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
           `The Market Clock only moves forward: it is at ${new Date(marketClock).toISOString()}, so it can't go to ${new Date(toMarketTime).toISOString()}.`,
         );
       }
-      from = { marketClock, openTime };
-      openTime += openTimeBetween(marketClock, toMarketTime);
-      marketClock = toMarketTime;
-      catchUp();
+      // Stop at each close where Orders expire, so no Book Order from a later day can fill them.
+      for (;;) {
+        const close = nextExpiry();
+        if (close === null || close > toMarketTime) break;
+        moveTo(close);
+        for (const order of waitingOrders()) if (closeOf(order.submittedAt) <= close) stopWaiting(order, "Expired");
+      }
+      moveTo(toMarketTime);
     },
 
     deposit(cents) {
@@ -286,6 +314,15 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
       }
       return copyOrder(record);
     },
+    cancel(orderId) {
+      const order = orders[orderId - 1];
+      if (!order) throw new Error(`There is no Order ${orderId}.`);
+      const why = notWaiting(order);
+      if (why !== null) throw new Error(`Order ${orderId} can't be cancelled: ${why}`);
+      stopWaiting(order as ApprovedRecord, "Cancelled");
+      return copyOrder(order);
+    },
+
     view() {
       const held = heldForWaitingBuys();
       const holdingsView = [...holdings()].map(([symbol, quantity]) => ({ symbol, quantity, value: quantity * bookOf(symbol).lastPrice }));
@@ -313,6 +350,22 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
       };
     },
   };
+}
+
+/** Why an Order is not waiting, in plain words; null while it is Open or Partially Filled. */
+function notWaiting(order: OrderRecord): string | null {
+  if (order.verdict === "Blocked") return "it was Blocked, so it never waited.";
+  switch (order.status) {
+    case "Open":
+    case "Partially Filled":
+      return null;
+    case "Filled":
+      return "it has already filled, so nothing is waiting.";
+    case "Cancelled":
+      return "it was already cancelled.";
+    case "Expired":
+      return "it has already expired.";
+  }
 }
 
 /** A copy, so the view never shares the desk's own records. */
