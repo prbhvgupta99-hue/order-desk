@@ -28,3 +28,9 @@ next to it as `*.test.ts`.
 ## Rules for agents
 
 - Do not move or edit `factory-scaffold/` unless the task says so.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in this repo's GitHub Issues (`prbhvgupta99-hue/order-desk`), managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
