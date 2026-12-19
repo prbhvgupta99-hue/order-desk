@@ -4,8 +4,11 @@
  */
 import type { Side } from "../rules/judge-order.js";
 
-/** Something waiting in the book. Book Orders leave at `leavesAt` (open time). */
-export type Resting = { price: number; quantity: number; leavesAt: number };
+/**
+ * Something waiting in the book: a Book Order, or the waiting part of one of the Trader's Orders
+ * (with its `orderId`). Book Orders leave at `leavesAt` (open time); the Trader's Orders wait with no end here.
+ */
+export type Resting = { price: number; quantity: number; leavesAt: number; orderId?: number };
 
 export type PriceLevel = { price: number; quantity: number };
 
@@ -33,22 +36,23 @@ export function rest(book: OrderBook, side: Side, entry: Resting): void {
   list.splice(i, 0, entry);
 }
 
-/** A trade between two sides of the book, at the price of the side that was waiting. */
-export type Trade = { price: number; quantity: number };
+/** A trade between two sides of the book, at the price of the side that was waiting; `orderId` when that side was the Trader's. */
+export type Trade = { price: number; quantity: number; orderId?: number };
 
 /**
  * Takes up to `quantity` from the side opposite `side` at once, best price first, then whoever
- * waited longer. Each trade is at the waiting side's price and moves the Last Price.
- * Returns the trades; whatever could not be filled is left to the caller.
+ * waited longer, never past `limitPrice` when one is given. Each trade is at the waiting side's
+ * price and moves the Last Price. Returns the trades; whatever could not be filled is left to the caller.
  */
-export function take(book: OrderBook, side: Side, quantity: number): Trade[] {
+export function take(book: OrderBook, side: Side, quantity: number, limitPrice?: number): Trade[] {
   const list = side === "buy" ? book.asks : book.bids;
   const trades: Trade[] = [];
   let left = quantity;
-  while (left > 0 && list.length > 0) {
+  const crosses = (price: number) => limitPrice === undefined || (side === "buy" ? price <= limitPrice : price >= limitPrice);
+  while (left > 0 && list.length > 0 && crosses(list[0]!.price)) {
     const best = list[0]!;
     const traded = Math.min(left, best.quantity);
-    trades.push({ price: best.price, quantity: traded });
+    trades.push({ price: best.price, quantity: traded, ...(best.orderId === undefined ? {} : { orderId: best.orderId }) });
     book.lastPrice = best.price;
     best.quantity -= traded;
     left -= traded;
