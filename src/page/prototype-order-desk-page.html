@@ -1,0 +1,148 @@
+<!doctype html>
+<!--
+  PROTOTYPE, throwaway. Answers "What the Order Desk page looks like" (issue #8).
+  Three structurally different variants of the one page, switchable with ?variant=A|B|C,
+  the floating bar, or the left/right arrow keys. Everything runs on a fake in-memory desk:
+  the book, Rules and Fills here are stubs, NOT the real simulation. Plain HTML + JS, no framework.
+-->
+<html lang="en"><head><meta charset="utf-8"><title>PROTOTYPE · Order Desk page</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,sans-serif;color:#1b1f24;background:#f5f6f8}
+button{font:inherit;cursor:pointer}input,select{font:inherit;padding:4px 6px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #e3e5e8;font-variant-numeric:tabular-nums}
+th{font-weight:600;color:#555;font-size:12px}.num{text-align:right}
+.ok{color:#137333}.bad{color:#b3261e}.muted{color:#666}.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#eee}
+.pill.Approved,.pill.Filled{background:#e6f4ea;color:#137333}.pill.Blocked{background:#fce8e6;color:#b3261e}
+.pill.Open,.pill.Partially{background:#e8f0fe;color:#1a56c4}.pill.Cancelled,.pill.Expired{background:#f1f1f1;color:#666}
+#switcher{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:999px;padding:6px 10px;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px #0006;z-index:99;font:13px system-ui}
+#switcher button{background:#333;color:#fff;border:0;border-radius:50%;width:28px;height:28px}
+/* A */
+.A header{display:flex;gap:16px;align-items:center;background:#1f2937;color:#fff;padding:8px 16px}
+.A .grid{display:grid;grid-template-columns:370px 1fr 280px;gap:12px;padding:12px}
+.A .panel{background:#fff;border:1px solid #dde;border-radius:6px;padding:10px}
+.A .panel h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;color:#555}
+.A .bottom{padding:0 12px 80px}
+/* B */
+.B{max-width:720px;margin:0 auto;padding:16px 16px 90px}
+.B .strip{position:sticky;top:0;background:#fffe;backdrop-filter:blur(4px);padding:10px 0;border-bottom:1px solid #ddd;display:flex;gap:18px;align-items:baseline;flex-wrap:wrap;z-index:5}
+.B .big{font-size:22px;font-weight:600}
+.B .sentence{background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px;margin:14px 0;font-size:16px}
+.B .card{background:#fff;border:1px solid #e1e1e1;border-radius:10px;padding:10px 14px;margin:8px 0}
+.B .tl{border-left:3px solid #ccc;padding-left:10px;margin-left:4px}
+/* C */
+.C header{display:flex;gap:24px;flex-wrap:wrap;align-items:center;padding:10px 16px 6px;background:#fff}
+.C .grp{white-space:nowrap}
+.C .acct{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;padding:4px 16px 8px;background:#fff}
+.C .tabs{display:flex;border-bottom:1px solid #ccc;background:#fafafa}
+.C .tabs button{border:0;background:none;padding:10px 18px;border-bottom:3px solid transparent}
+.C .tabs button.on{border-color:#1a56c4;font-weight:600}
+.C .main{display:grid;grid-template-columns:320px 1fr;gap:16px;padding:16px 16px 90px}
+.C .ladder td{padding:2px 8px}.C .ladder tr.ask td{color:#b3261e}.C .ladder tr.bid td{color:#137333}
+.C .ladder tr{cursor:pointer}.C .ladder tr:hover{background:#f0f4ff}
+.C .drawer{position:fixed;inset:0;background:#0005;display:flex;justify-content:flex-end;z-index:50}
+.C .drawer>div{background:#fff;width:340px;padding:20px}
+</style></head><body><div id="app"></div><div id="switcher"></div>
+<script>
+// ---------- fake desk (stub) ----------
+const SYMS={AAPL:23000,MSFT:41000,NVDA:13000,KO:6200,F:1000};
+const $c=c=>(c<0?'-':'')+'$'+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+let rnd=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(42);
+const S={t:Date.UTC(2026,11,21,14,30),speed:60,last:{...SYMS},open:{...SYMS},books:{},ledger:[],orders:[],nextId:1,lastVerdict:null};
+for(const k in SYMS)S.books[k]=mkBook(k);
+function mkBook(k){const p=S.last[k],t=Math.max(1,Math.round(p*0.0005));const b={bids:[],asks:[]};for(let i=1;i<=6;i++){b.bids.push({px:p-i*t,qty:Math.ceil(rnd()*400)});b.asks.push({px:p+i*t,qty:Math.ceil(rnd()*400)})}return b}
+function nyParts(t){const d=new Date(t);const f=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false,month:'short',day:'numeric'}).formatToParts(d);const o={};f.forEach(p=>o[p.type]=p.value);return o}
+function isOpen(t){const o=nyParts(t);if(o.weekday==='Sat'||o.weekday==='Sun')return false;const m=(+o.hour%24)*60+ +o.minute;return m>=570&&m<960}
+function clockStr(t){const o=nyParts(t);return o.weekday+' '+o.month+' '+o.day+' · '+(o.hour%24+'').padStart(2,'0')+':'+o.minute+':'+o.second+' ET'}
+const cash=()=>S.ledger.reduce((a,e)=>a+(e.kind==='Deposit'?e.amt:(e.side==='Buy'?-1:1)*e.px*e.qty),0);
+const holdings=()=>{const h={};S.ledger.filter(e=>e.kind==='Fill').forEach(e=>h[e.sym]=(h[e.sym]||0)+(e.side==='Buy'?e.qty:-e.qty));for(const k in h)if(!h[k])delete h[k];return h};
+const live=o=>o.verdict==='Approved'&&(o.status==='Open'||o.status==='Partially Filled');
+const rem=o=>o.qty-o.fills.reduce((a,f)=>a+f.qty,0);
+const buyingPower=()=>cash()-S.orders.filter(o=>live(o)&&o.side==='Buy').reduce((a,o)=>a+rem(o)*(o.limit??S.books[o.sym].asks[0].px),0);
+const availQty=s=>(holdings()[s]||0)-S.orders.filter(o=>live(o)&&o.side==='Sell'&&o.sym===s).reduce((a,o)=>a+rem(o),0);
+function deposit(c){if(!(c>0))return;S.ledger.push({kind:'Deposit',amt:c,t:S.t});render()}
+function fillOrder(o){const b=S.books[o.sym],side=o.side==='Buy'?b.asks:b.bids;
+  while(rem(o)>0&&side.length){const lv=side[0];if(o.limit!=null&&(o.side==='Buy'?lv.px>o.limit:lv.px<o.limit))break;
+    const q=Math.min(lv.qty,rem(o));lv.qty-=q;if(!lv.qty)side.shift();o.fills.push({qty:q,px:lv.px,t:S.t});S.ledger.push({kind:'Fill',side:o.side,sym:o.sym,qty:q,px:lv.px,t:S.t});S.last[o.sym]=lv.px}
+  const f=o.qty-rem(o);o.status=rem(o)===0?'Filled':(o.limit==null?(f?'Expired':'Expired'):(f?'Partially Filled':'Open'))}
+function submit({side,sym,type,qty,limit}){qty=+qty;limit=type==='Limit'?Math.round(+limit*100):null;
+  const v=[],lp=S.last[sym];
+  if(!isOpen(S.t))v.push('The market is closed. Orders are only accepted 09:30–16:00 ET, Mon–Fri.');
+  if(!(qty>0&&Number.isInteger(qty)))v.push('Quantity must be a whole number above 0.');
+  if(type==='Limit'&&!(limit>0))v.push('Limit Price must be above $0.00.');
+  else if(type==='Limit'&&(limit<lp*0.9||limit>lp*1.1))v.push('Limit Price '+$c(limit)+' is outside the Price Band '+$c(Math.ceil(lp*0.9))+'–'+$c(Math.floor(lp*1.1))+'.');
+  if(!v.length&&side==='Buy'){const cost=qty*(limit??S.books[sym].asks[0].px);if(cost>buyingPower())v.push('Cost '+$c(cost)+' is more than Buying Power '+$c(buyingPower())+'.')}
+  if(!v.length&&side==='Sell'&&qty>availQty(sym)){const own=holdings()[sym]||0,held=own-availQty(sym);v.push(own===0?'You don\'t own any '+sym+', so there is nothing to sell.':held>0?'You own '+own+' '+sym+', but '+held+' are already in waiting sell Orders, so you can sell at most '+availQty(sym)+' more.':'You own only '+own+' '+sym+', so you can\'t sell '+qty+'.')}
+  const o={id:S.nextId++,side,sym,type,qty,limit,at:S.t,lastPx:lp,verdict:v.length?'Blocked':'Approved',violations:v,status:null,fills:[]};
+  if(!v.length){o.status='Open';fillOrder(o)}S.orders.unshift(o);S.lastVerdict=o;render();return o}
+function cancel(id){const o=S.orders.find(o=>o.id===id);if(o&&live(o)&&isOpen(S.t)){o.status='Cancelled';render()}}
+function tick(dtSim){if(!isOpen(S.t)){S.t+=dtSim*1000;if(isOpen(S.t)){}return}
+  const before=S.t;S.t+=dtSim*1000;
+  for(const k in SYMS){const b=S.books[k],p=S.last[k],tk=Math.max(1,Math.round(p*0.0005));
+    if(rnd()<Math.min(0.9,dtSim/20)){const up=rnd()<0.5;S.last[k]=p+(up?tk:-tk)*Math.ceil(rnd()*2);S.books[k]=mkBook(k)}}
+  S.orders.filter(live).forEach(fillOrder);
+  if(!isOpen(S.t)){S.orders.filter(live).forEach(o=>o.status='Expired');S.open={...S.last}}}
+function jumpToOpen(){let t=S.t;while(!isOpen(t))t+=60000;S.t=t;render()}
+setInterval(()=>{if(S.speed>0){tick(S.speed);render()}},1000);
+// seed a little history so the page isn't empty
+deposit(5000000);submit({side:'Buy',sym:'AAPL',type:'Market',qty:20});submit({side:'Buy',sym:'KO',type:'Limit',qty:100,limit:61.50});submit({side:'Sell',sym:'NVDA',type:'Market',qty:5});
+// ---------- shared bits (no shared layout) ----------
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const pill=s=>'<span class="pill '+String(s).split(' ')[0]+'">'+s+'</span>';
+const chg=k=>{const d=S.last[k]-S.open[k];return '<span class="'+(d>=0?'ok':'bad')+'">'+(d>=0?'+':'')+(d/S.open[k]*100).toFixed(2)+'%</span>'};
+const SPEEDS=[0,1,10,60,600];
+function clockCtl(){const open=isOpen(S.t);return '<b>'+clockStr(S.t)+'</b> '+(open?'<span class="pill Approved">Market open</span> '+SPEEDS.map(s=>'<button data-speed="'+s+'" style="'+(S.speed===s?'font-weight:700;text-decoration:underline':'')+'">'+(s?s+'×':'⏸')+'</button>').join(''):'<span class="pill Blocked">Market closed</span> <button data-jump>Jump to next open</button>')}
+function orderForm(id){return '<form data-order id="'+id+'"><select name="side"><option>Buy</option><option>Sell</option></select> <input name="qty" type="number" min="1" value="10" style="width:70px"> <select name="sym">'+Object.keys(SYMS).map(k=>'<option>'+k+'</option>').join('')+'</select> <select name="type"><option>Market</option><option>Limit</option></select> <input name="limit" placeholder="Limit $" style="width:90px"> <button>Submit</button></form>'}
+function depositForm(){return '<form data-deposit><input name="amt" placeholder="$ amount" style="width:110px"> <button>Deposit</button></form>'}
+function verdictBox(o){if(!o)return '<p class="muted">Submit an Order to see its Verdict.</p>';return '<div>'+pill(o.verdict)+' #'+o.id+' '+o.side+' '+o.qty+' '+o.sym+' '+(o.limit!=null?'@ '+$c(o.limit):'at market')+(o.violations.length?'<ul class="bad">'+o.violations.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':' → '+pill(o.status))+'</div>'}
+const avgPx=o=>{const q=o.qty-rem(o);return q?$c(Math.round(o.fills.reduce((a,f)=>a+f.px*f.qty,0)/q)):'—'};
+const hhmm=t=>{const o=nyParts(t);return (o.hour%24+'').padStart(2,'0')+':'+o.minute};
+// ---------- Variant A: trading terminal (3 columns + history table) ----------
+function VariantA(){const h=holdings();return '<div class="A"><header><b>Order Desk</b><span>'+clockCtl()+'</span></header><div class="grid">'+
+ '<div class="panel"><h3>Market</h3><table><tr><th>Symbol</th><th class="num">Last</th><th class="num">Bid</th><th class="num">Ask</th><th class="num">Day</th></tr>'+Object.keys(SYMS).map(k=>'<tr><td><b>'+k+'</b></td><td class="num">'+$c(S.last[k])+'</td><td class="num ok">'+$c(S.books[k].bids[0].px)+'</td><td class="num bad">'+$c(S.books[k].asks[0].px)+'</td><td class="num">'+chg(k)+'</td></tr>').join('')+'</table></div>'+
+ '<div class="panel"><h3>New Order</h3>'+orderForm('fa')+'<h3 style="margin-top:14px">Verdict</h3>'+verdictBox(S.lastVerdict)+'</div>'+
+ '<div class="panel"><h3>Account</h3><table><tr><td>Cash</td><td class="num">'+$c(cash())+'</td></tr><tr><td>Buying Power</td><td class="num">'+$c(buyingPower())+'</td></tr></table><div style="margin:8px 0">'+depositForm()+'</div><h3>Holdings</h3><table>'+(Object.keys(h).length?Object.entries(h).map(([k,q])=>'<tr><td>'+k+'</td><td class="num">'+q+'</td><td class="num muted">'+$c(q*S.last[k])+'</td></tr>').join(''):'<tr><td class="muted">None</td></tr>')+'</table></div>'+
+ '</div><div class="bottom"><div class="panel"><h3 style="margin:0 0 8px;font-size:13px;text-transform:uppercase;color:#555">Order History</h3><table><tr><th>#</th><th>Submitted</th><th>Order</th><th>Verdict</th><th>Status</th><th class="num">Filled</th><th class="num">Avg px</th><th>Violations</th><th></th></tr>'+
+ S.orders.map(o=>'<tr><td>'+o.id+'</td><td>'+hhmm(o.at)+'</td><td>'+o.side+' '+o.qty+' '+o.sym+' '+(o.limit!=null?'@ '+$c(o.limit):'MKT')+'</td><td>'+pill(o.verdict)+'</td><td>'+(o.status?pill(o.status):'')+'</td><td class="num">'+(o.status?(o.qty-rem(o))+'/'+o.qty:'')+'</td><td class="num">'+avgPx(o)+'</td><td class="bad" style="font-size:12px">'+o.violations.map(esc).join('<br>')+'</td><td>'+(live(o)?'<button data-cancel="'+o.id+'">Cancel</button>':'')+'</td></tr>').join('')+'</table></div></div></div>'}
+// ---------- Variant B: one column, sentence form, timeline ----------
+function VariantB(){const h=holdings();return '<div class="B"><div class="strip"><span>'+clockCtl()+'</span></div>'+
+ '<div style="display:flex;gap:28px;margin-top:14px"><div><div class="muted">Cash</div><div class="big">'+$c(cash())+'</div></div><div><div class="muted">Buying Power</div><div class="big">'+$c(buyingPower())+'</div></div><div style="margin-left:auto">'+depositForm()+'</div></div>'+
+ '<div class="muted" style="margin-top:10px">Holdings: '+(Object.keys(h).length?Object.entries(h).map(([k,q])=>'<b>'+q+' '+k+'</b> ('+$c(q*S.last[k])+')').join(' · '):'none')+'</div>'+
+ '<div class="muted" style="margin-top:4px">Prices: '+Object.keys(SYMS).map(k=>k+' '+$c(S.last[k])+' '+chg(k)).join(' · ')+'</div>'+
+ '<form data-order class="sentence">I want to <select name="side"><option>Buy</option><option>Sell</option></select> <input name="qty" type="number" min="1" value="10" style="width:70px"> shares of <select name="sym">'+Object.keys(SYMS).map(k=>'<option>'+k+'</option>').join('')+'</select> at <select name="type"><option value="Market">the market price</option><option value="Limit">a limit of</option></select> <input name="limit" placeholder="$" style="width:80px"> <button>Place Order</button></form>'+
+ '<h3>Order History</h3>'+S.orders.map(o=>'<div class="card"><div style="display:flex;justify-content:space-between"><div><b>'+o.side+' '+o.qty+' '+o.sym+'</b> '+(o.limit!=null?'limit '+$c(o.limit):'at market')+' <span class="muted">· '+hhmm(o.at)+' · last was '+$c(o.lastPx)+'</span></div><div>'+pill(o.verdict)+' '+(o.status?pill(o.status):'')+'</div></div>'+
+ (o.violations.length?'<ul class="bad" style="margin:6px 0">'+o.violations.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+
+ (o.fills.length?'<div class="tl muted" style="margin-top:6px">'+o.fills.map(f=>hhmm(f.t)+' filled '+f.qty+' @ '+$c(f.px)).join('<br>')+'</div>':'')+
+ (live(o)?'<div style="margin-top:6px"><span class="muted">'+rem(o)+' still waiting</span> <button data-cancel="'+o.id+'">Cancel</button></div>':'')+'</div>').join('')+'</div>'}
+// ---------- Variant C: per-Symbol tabs with book ladder ----------
+var cSym='AAPL',cDrawer=false,cPrefill=null,cAllOpen=false;
+const NAMES={AAPL:'Apple',MSFT:'Microsoft',NVDA:'Nvidia',KO:'Coca-Cola',F:'Ford'};
+function VariantC(){const b=S.books[cSym],h=holdings(),mine=S.orders.filter(o=>o.sym===cSym);
+ return '<div class="C"><header><b>Order Desk</b><span class="grp">'+clockCtl()+'</span></header>'+'<div class="acct"><span class="grp">Cash <b>'+$c(cash())+'</b></span><span class="grp muted">− held for waiting buys '+$c(cash()-buyingPower())+'</span><span class="grp">= Buying Power <b>'+$c(buyingPower())+'</b> <span class="muted" style="font-size:12px">(what you can spend now)</span></span><button data-drawer>Deposit</button></div>'+'<div style="padding:0 16px 10px;background:#fff;border-bottom:1px solid #ddd"><b>Holdings:</b> '+(Object.keys(h).length?Object.entries(h).map(([k,q])=>q+' '+k+' <span class="muted">('+$c(q*S.last[k])+')</span>').join(' · ')+' <span class="muted">· total '+$c(Object.entries(h).reduce((a,[k,q])=>a+q*S.last[k],0))+'</span>':'<span class="muted">none yet</span>')+'</div>'+
+ '<div class="tabs">'+Object.keys(SYMS).map(k=>'<button data-sym="'+k+'" class="'+(k===cSym?'on':'')+'">'+k+' <span class="muted" style="font-size:12px">'+NAMES[k]+'</span> <span class="muted">'+$c(S.last[k])+'</span> '+(h[k]?'<span class="pill">'+h[k]+'</span>':'')+'</button>').join('')+'</div>'+ '<div class="main"><div><h3 style="margin-top:0">'+cSym+' Order Book</h3><table class="ladder"><tr><th>Side</th><th class="num">Price</th><th class="num">Qty</th></tr>'+b.asks.slice(0,5).reverse().map(l=>'<tr class="ask" data-px="'+l.px+'" data-side="Buy"><td>Ask</td><td class="num">'+$c(l.px)+'</td><td class="num">'+l.qty+'</td></tr>').join('')+
+ '<tr><td colspan="3" style="text-align:center;font-weight:700">Last '+$c(S.last[cSym])+' '+chg(cSym)+'</td></tr>'+b.bids.slice(0,5).map(l=>'<tr class="bid" data-px="'+l.px+'" data-side="Sell"><td>Bid</td><td class="num">'+$c(l.px)+'</td><td class="num">'+l.qty+'</td></tr>').join('')+'</table><p class="muted" style="font-size:12px">Click a price to fill it into the Order form.</p>'+
+ '<form data-order data-c style="display:grid;gap:6px"><input type="hidden" name="sym" value="'+cSym+'"><div><select name="type" onchange=\"cpxToggle(this)\"><option>Limit</option><option>Market</option></select> <input name="qty" type="number" min="1" value="10" style="width:70px"> <span class="cpx">@ <input name="limit" value="'+(cPrefill?(cPrefill/100).toFixed(2):(S.last[cSym]/100).toFixed(2))+'" style="width:90px"></span></div><div style="display:flex;gap:6px"><button name="side" value="Buy" style="flex:1;background:#137333;color:#fff;border:0;padding:8px">Buy '+cSym+'</button><button name="side" value="Sell" style="flex:1;background:#b3261e;color:#fff;border:0;padding:8px">Sell '+cSym+'</button></div></form>'+
+ '<div style="margin-top:10px">'+verdictBox(S.lastVerdict&&S.lastVerdict.sym===cSym?S.lastVerdict:null)+'</div></div>'+
+ '<div><h3 style="margin-top:0">'+cSym+': holding '+(h[cSym]||0)+' ('+$c((h[cSym]||0)*S.last[cSym])+')</h3><h4>Orders in '+cSym+'</h4><table><tr><th>#</th><th>Time</th><th>Order</th><th>Verdict / Status</th><th>Fills</th><th></th></tr>'+mine.map(o=>'<tr><td>'+o.id+'</td><td>'+hhmm(o.at)+'</td><td>'+o.side+' '+o.qty+' '+(o.limit!=null?'@ '+$c(o.limit):'MKT')+'</td><td>'+(o.status?pill(o.status):pill(o.verdict))+(o.violations.length?'<div class="bad" style="font-size:12px">'+o.violations.map(esc).join('<br>')+'</div>':'')+'</td><td style="font-size:12px">'+o.fills.map(f=>f.qty+'@'+$c(f.px)).join(', ')+'</td><td>'+(live(o)?'<button data-cancel="'+o.id+'">Cancel</button>':'')+'</td></tr>').join('')+'</table>'+
+ '<details style="margin-top:16px"'+(cAllOpen?' open':'')+'><summary data-allorders>All Orders ('+S.orders.length+')</summary><table>'+S.orders.map(o=>'<tr><td>'+o.id+'</td><td>'+o.side+' '+o.qty+' '+o.sym+'</td><td>'+(o.status?pill(o.status):pill(o.verdict))+'</td></tr>').join('')+'</table></details></div></div>'+
+ (cDrawer?'<div class="drawer" data-close><div><h3>Deposit</h3><p class="muted">Money only goes in. There are no withdrawals.</p>'+depositForm()+'</div></div>':'')+'</div>'}
+// ---------- switcher + render ----------
+const V={A:['A','Trading terminal',VariantA],B:['B','One column, sentence form, timeline',VariantB],C:['C','Per-Symbol tabs with book ladder',VariantC]};
+const keys=Object.keys(V);let cur=new URLSearchParams(location.search).get('variant');if(!V[cur])cur='A';
+function go(d){cur=keys[(keys.indexOf(cur)+d+keys.length)%keys.length];history.replaceState(null,'','?variant='+cur);render()}
+var ready=false;
+function cpxToggle(s){s.form.querySelector('.cpx').style.visibility=s.value==='Market'?'hidden':'visible'}
+const QS=new URLSearchParams(location.search);if(QS.get('clock')==='closed'){S.t=Date.UTC(2026,11,21,21,5);S.orders.filter(live).forEach(o=>o.status='Expired');S.speed=60}if(QS.get('all'))cAllOpen=true;if(QS.get('drawer'))cDrawer=true;
+function render(){if(!ready)return;const a=document.activeElement;if(a&&a.closest&&a.closest('form')&&(a.tagName==='INPUT'||a.tagName==='SELECT'))return;
+ document.getElementById('app').innerHTML=V[cur][2]();
+ document.getElementById('switcher').innerHTML='<button id="pv">←</button><span>PROTOTYPE · <b>'+cur+'</b> ('+V[cur][1]+')</span><button id="nv">→</button>';
+ document.getElementById('pv').onclick=()=>go(-1);document.getElementById('nv').onclick=()=>go(1)}
+document.addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]'))return;if(e.key==='ArrowLeft')go(-1);if(e.key==='ArrowRight')go(1)});
+document.addEventListener('click',e=>{if(e.target.closest('[data-allorders]')){e.preventDefault();cAllOpen=!cAllOpen;render();return}
+ const t=e.target.closest('[data-speed],[data-jump],[data-cancel],[data-sym],[data-px],[data-drawer],[data-close]');if(!t)return;
+ if(t.dataset.speed!=null){S.speed=+t.dataset.speed;render()}else if(t.dataset.jump!=null)jumpToOpen();else if(t.dataset.cancel)cancel(+t.dataset.cancel);
+ else if(t.dataset.sym){cSym=t.dataset.sym;cPrefill=null;render()}else if(t.dataset.px){cPrefill=+t.dataset.px;render()}else if(t.dataset.drawer!=null){cDrawer=true;render()}else if(t.dataset.close!=null&&e.target===t){cDrawer=false;render()}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f));
+ if(f.dataset.deposit!=null){deposit(Math.round(parseFloat(String(d.amt).replace(/[$,]/g,''))*100));cDrawer=false;document.activeElement.blur();render();return}
+ if(e.submitter&&e.submitter.name==='side')d.side=e.submitter.value;document.activeElement.blur();submit(d)});
+ready=true;render();
+</script></body></html>
