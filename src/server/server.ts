@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createClockDriver, type ClockDriver } from "../clock-driver/clock-driver.js";
-import { createDesk, type BookOrderSource, type Desk } from "../desk/desk.js";
+import { createDesk, scriptedBookOrders, type BookOrderSource, type Desk } from "../desk/desk.js";
 import { createHandler, type HttpResponse } from "../http/handle.js";
 
 export type ServerOptions = {
@@ -12,7 +12,7 @@ export type ServerOptions = {
   now: () => number;
   /** Market Clock time the desk starts at. */
   startAt: number;
-  /** Book Orders for the desk. Ticket #17 plugs in the seeded generator. */
+  /** Book Orders for the desk: the seeded generator from the entry point; none if left out. */
   bookOrders?: BookOrderSource;
 };
 
@@ -29,7 +29,7 @@ const pageFiles: Record<string, { file: string; type: string }> = {
 const pageDir = new URL("../page/", import.meta.url);
 
 /** Wires the desk, the clock driver and the HTTP layer into node:http, listening only on 127.0.0.1. */
-export async function startServer({ port, now, startAt, bookOrders = [] }: ServerOptions): Promise<RunningServer> {
+export async function startServer({ port, now, startAt, bookOrders = scriptedBookOrders([]) }: ServerOptions): Promise<RunningServer> {
   const desk = createDesk({ startAt, bookOrders });
   const driver = createClockDriver({ now, desk });
   // Saving arrives with the save file store (ADR 0007).

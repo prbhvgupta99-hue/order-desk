@@ -14,7 +14,49 @@ const clockFormat = new Intl.DateTimeFormat("en-US", {
 });
 const clockText = (time) => clockFormat.format(time) + " ET";
 
+// Which Symbol's tab is showing. Page state only; the server knows nothing of it.
+let selected = "AAPL";
+
+const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const orNone = (cents) => (cents === null ? "none" : money(cents));
+
+function renderTabs(symbols) {
+  el("tabs").innerHTML = symbols
+    .map((s) =>
+      '<button type="button" class="tab' + (s.symbol === selected ? " on" : "") + '" data-symbol="' + esc(s.symbol) + '">' +
+      "<b>" + esc(s.symbol) + '</b> <span class="muted small">' + esc(s.name) + "</span> " + money(s.lastPrice) + "</button>")
+    .join("");
+}
+
+function renderBook(symbols) {
+  const s = symbols.find((x) => x.symbol === selected) || symbols[0];
+  if (!s) return;
+  // Asks above (highest on top), then the Last Price, then bids (best on top).
+  const row = (side, level) =>
+    '<tr class="' + (side === "Ask" ? "bad" : "ok") + '"><td>' + side + "</td><td>" + money(level.price) + "</td><td>" + level.quantity + "</td></tr>";
+  el("book").innerHTML =
+    "<h3>" + esc(s.symbol) + " Order Book <span class=\"muted small\">" + esc(s.name) + "</span></h3>" +
+    '<table class="ladder"><thead><tr><th>Side</th><th>Price</th><th>Qty</th></tr></thead><tbody>' +
+    s.asks.slice().reverse().map((l) => row("Ask", l)).join("") +
+    '<tr class="last"><td colspan="3">Last <b>' + money(s.lastPrice) + "</b></td></tr>" +
+    s.bids.map((l) => row("Bid", l)).join("") +
+    "</tbody></table>" +
+    '<p class="small">Best Bid <b>' + orNone(s.bestBid) + "</b> · Best Ask <b>" + orNone(s.bestAsk) + "</b></p>";
+}
+
+el("tabs").addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-symbol]");
+  if (!tab) return;
+  selected = tab.dataset.symbol;
+  if (lastSnapshot) render(lastSnapshot);
+});
+
+let lastSnapshot = null;
+
 function render(snapshot) {
+  lastSnapshot = snapshot;
+  renderTabs(snapshot.symbols);
+  renderBook(snapshot.symbols);
   el("clock").textContent = clockText(snapshot.marketClock);
   el("badge").textContent = snapshot.marketOpen ? "Market open" : "Market closed";
   el("badge").className = "pill " + (snapshot.marketOpen ? "open" : "closed");

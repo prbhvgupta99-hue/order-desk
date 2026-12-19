@@ -57,6 +57,24 @@ export function nextOpen(time: number): number {
   }
 }
 
+/** One session of Market Hours, 09:30 to 16:00. Daylight saving changes happen overnight, so it is always 6.5 hours. */
+const SESSION_MS = CLOSE_MS - OPEN_MS;
+
+/**
+ * Milliseconds of Market Hours from `from` up to `to` (open time). The desk uses it to turn
+ * Market Clock time into the open time that Book Orders count. 0 when `to` is not after `from`.
+ */
+export function openTimeBetween(from: number, to: number): number {
+  let total = 0;
+  // The open of the session `from` is in, or else the next one.
+  let open = isMarketHours(from) ? nextOpen(from - SESSION_MS) : nextOpen(from);
+  while (open < to) {
+    total += Math.max(0, Math.min(open + SESSION_MS, to) - Math.max(open, from));
+    open = nextOpen(open);
+  }
+  return total;
+}
+
 /** 09:30:00 America/New_York on a calendar date (day may run past the month's end). */
 function openOn(year: number, month: number, day: number): number {
   // The same wall-clock reading as if New York were UTC, then corrected by New York's offset.

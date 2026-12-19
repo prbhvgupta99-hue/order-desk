@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMarketHours, nextOpen } from "./market-hours.js";
+import { isMarketHours, nextOpen, openTimeBetween } from "./market-hours.js";
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -81,5 +81,34 @@ describe("nextOpen", () => {
   });
   it("gives a time inside Market Hours", () => {
     expect(isMarketHours(nextOpen(at("2026-10-31T12:00:00Z")))).toBe(true);
+  });
+});
+
+const HOUR = 3_600_000;
+
+describe("openTimeBetween", () => {
+  it("counts only the Market Hours part of a span on one day", () => {
+    // Wednesday 09:00 to 10:00 New York.
+    expect(openTimeBetween(at("2026-12-16T14:00:00Z"), at("2026-12-16T15:00:00Z"))).toBe(0.5 * HOUR);
+  });
+  it("is 6.5 hours from one open to the next day's open", () => {
+    expect(openTimeBetween(at("2026-12-16T14:30:00Z"), at("2026-12-17T14:30:00Z"))).toBe(6.5 * HOUR);
+  });
+  it("counts the close as the end: 15:59:59 to 16:00:00 is one second, and 16:00:00 to 20:00 is none", () => {
+    expect(openTimeBetween(at("2026-12-16T20:59:59Z"), at("2026-12-16T21:00:00Z"))).toBe(1000);
+    expect(openTimeBetween(at("2026-12-16T21:00:00Z"), at("2026-12-17T01:00:00Z"))).toBe(0);
+  });
+  it("skips the weekend: Friday 15:00 to Monday 10:00 is 1.5 hours", () => {
+    expect(openTimeBetween(at("2026-12-18T20:00:00Z"), at("2026-12-21T15:00:00Z"))).toBe(1.5 * HOUR);
+  });
+  it("is 6.5 hours a day across the start of daylight saving: Friday 15:00 EST to Monday 10:00 EDT", () => {
+    expect(openTimeBetween(at("2026-03-06T20:00:00Z"), at("2026-03-09T14:00:00Z"))).toBe(1.5 * HOUR);
+  });
+  it("is 6.5 hours a day across the end of daylight saving: Friday 15:00 EDT to Monday 10:00 EST", () => {
+    expect(openTimeBetween(at("2026-10-30T19:00:00Z"), at("2026-11-02T15:00:00Z"))).toBe(1.5 * HOUR);
+  });
+  it("is 0 for an empty or backwards span", () => {
+    expect(openTimeBetween(at("2026-12-16T15:00:00Z"), at("2026-12-16T15:00:00Z"))).toBe(0);
+    expect(openTimeBetween(at("2026-12-16T16:00:00Z"), at("2026-12-16T15:00:00Z"))).toBe(0);
   });
 });

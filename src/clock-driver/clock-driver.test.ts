@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createDesk } from "../desk/desk.js";
+import { createDesk, scriptedBookOrders } from "../desk/desk.js";
 import { createClockDriver } from "./clock-driver.js";
 
 const open = Date.parse("2026-12-16T14:30:00Z");
 
 function setup() {
   let realTime = 1_000_000;
-  const desk = createDesk({ startAt: open, bookOrders: { kind: "none" } });
+  const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
   const driver = createClockDriver({ now: () => realTime, desk });
   return { desk, driver, pass: (ms: number) => (realTime += ms) };
 }
@@ -44,7 +44,7 @@ describe("the clock driver at 1×", () => {
   it("keeps ticking at 1× outside Market Hours", () => {
     const close = Date.parse("2026-12-16T21:00:00Z");
     let realTime = 0;
-    const desk = createDesk({ startAt: close, bookOrders: { kind: "none" } });
+    const desk = createDesk({ startAt: close, bookOrders: scriptedBookOrders([]) });
     const driver = createClockDriver({ now: () => realTime, desk });
     realTime += 60_000;
     driver.tick();
