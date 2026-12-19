@@ -1,10 +1,27 @@
 import { afterOpenTime, closeOf, isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
 import { judgeOrder, type Order, type Side, type Snapshot, type Violation } from "../rules/judge-order.js";
-import { restingPrice, type BookOrder } from "./book-order-generator.js";
-import { bestAsk, bestBid, createOrderBook, levels, removeOrder, rest, removeLeft, take, type OrderBook, type PriceLevel, type Resting, type Trade } from "./order-book.js";
+import { targetPrice, type BookOrder } from "./book-order-generator.js";
+import {
+  bestAsk,
+  bestBid,
+  createOrderBook,
+  levels,
+  removeDeparted,
+  removeOrder,
+  rest,
+  restoreBook,
+  saveBook,
+  take,
+  uncrossed,
+  type OrderBook,
+  type PriceLevel,
+  type SavedBook,
+  type Trade,
+} from "./order-book.js";
 import { SYMBOLS } from "./symbols.js";
 
 export { SYMBOLS } from "./symbols.js";
+export type { SavedBook, SavedResting } from "./order-book.js";
 
 /** A resting Book Order at an exact price, for scripted sources in tests ("10 shares asked at $100.00 at 09:31"). */
 export type PricedBookOrder = {
@@ -75,14 +92,27 @@ export type OrderRecord = {
   symbol: string;
   side: Side;
   orderType: "market" | "limit";
-  quantity: number;
-  /** Limit Orders only. */
-  limitPrice?: number;
   /** The Last Price the Order was judged against; null for an unknown Symbol. */
   lastPrice: number | null;
 } & (
-  | { verdict: "Blocked"; violations: Violation[] }
-  | { verdict: "Approved"; status: OrderStatus; filledQuantity: number; remainingQuantity: number; fills: Fill[] }
+  | {
+      verdict: "Blocked";
+      /** As submitted: null when none was entered. */
+      quantity: number | null;
+      /** Limit Orders only, as submitted: null when none was entered. */
+      limitPrice?: number | null;
+      violations: Violation[];
+    }
+  | {
+      verdict: "Approved";
+      quantity: number;
+      /** Limit Orders only. */
+      limitPrice?: number;
+      status: OrderStatus;
+      filledQuantity: number;
+      remainingQuantity: number;
+      fills: Fill[];
+    }
 );
 
 /** Plain, ordered data for the page. Money is whole cents; time is UTC epoch milliseconds. */
@@ -119,12 +149,7 @@ export type Desk = {
 };
 
 /** Bumped whenever SavedDesk changes shape. A snapshot of another version is refused (no migrations). */
-export const DESK_SAVE_VERSION = 1;
-
-/** Something waiting in a saved book, in book order: a Book Order with what is left of its lifetime, or a Trader's Order. */
-export type SavedResting =
-  | { price: number; quantity: number; remainingLifetime: number }
-  | { price: number; quantity: number; orderId: number };
+export const DESK_SAVE_VERSION = 2;
 
 /** The desk's whole state as facts (ADR 0007): no Cash, Holdings, Buying Power, Available Quantity, Best Bid or Best Ask. */
 export type SavedDesk = {
@@ -134,11 +159,11 @@ export type SavedDesk = {
   openTime: number;
   readTo: number;
   /** The Market Clock and open time before the latest advance, that Book Order arrivals are timed from. */
-  from: { marketClock: number; openTime: number };
+  arrivalsFrom: { marketClock: number; openTime: number };
   /** The Book Order source's own state (for the generator: the seed, random state and each Symbol's Crowd Mood). */
   bookOrders: unknown;
   /** One per Symbol, in Symbol order, best first on each side. */
-  books: { symbol: string; lastPrice: number; bids: SavedResting[]; asks: SavedResting[] }[];
+  books: ({ symbol: string } & SavedBook)[];
   /** Order History, oldest first. */
   orders: OrderRecord[];
   ledger: LedgerEntry[];
@@ -158,7 +183,7 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
       marketClock: startAt,
       openTime: 0,
       readTo: 0,
-      from: { marketClock: startAt, openTime: 0 },
+      arrivalsFrom: { marketClock: startAt, openTime: 0 },
       books: new Map(SYMBOLS.map((s) => [s.symbol, createOrderBook(s.startPrice)])),
       orders: [],
       ledger: [],
@@ -172,28 +197,16 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
 
 /**
  * Rebuilds a desk from its saved facts. `bookOrders` must be the source restored from `saved.bookOrders`.
- * Throws for a snapshot of another version.
+ * The save file store has already refused a snapshot of another version (ADR 0007).
  */
 export function restoreDesk(saved: SavedDesk, { bookOrders }: { bookOrders: BookOrderSource }): Desk {
-  if (saved.version !== DESK_SAVE_VERSION) {
-    throw new Error(`This snapshot is version ${saved.version}, but Order Desk reads only version ${DESK_SAVE_VERSION}.`);
-  }
-  const restoreSide = (list: readonly SavedResting[]): Resting[] =>
-    list.map((e) =>
-      "orderId" in e
-        ? { price: e.price, quantity: e.quantity, leavesAt: Infinity, orderId: e.orderId }
-        : { price: e.price, quantity: e.quantity, leavesAt: saved.openTime + e.remainingLifetime },
-    );
-  const books = new Map<string, OrderBook>(
-    saved.books.map((b) => [b.symbol, { lastPrice: b.lastPrice, bids: restoreSide(b.bids), asks: restoreSide(b.asks) }]),
-  );
   return buildDesk(
     {
       marketClock: saved.marketClock,
       openTime: saved.openTime,
       readTo: saved.readTo,
-      from: { ...saved.from },
-      books,
+      arrivalsFrom: { ...saved.arrivalsFrom },
+      books: new Map(saved.books.map(({ symbol, ...book }) => [symbol, restoreBook(book, saved.openTime)])),
       orders: structuredClone(saved.orders),
       ledger: structuredClone(saved.ledger),
     },
@@ -206,14 +219,14 @@ type DeskState = {
   marketClock: number;
   openTime: number;
   readTo: number;
-  from: { marketClock: number; openTime: number };
+  arrivalsFrom: { marketClock: number; openTime: number };
   books: Map<string, OrderBook>;
   orders: OrderRecord[];
   ledger: LedgerEntry[];
 };
 
 function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk; readFirstOpen(): void } {
-  let { marketClock, openTime, readTo, from } = state;
+  let { marketClock, openTime, readTo, arrivalsFrom } = state;
   const { books, orders, ledger } = state;
   const bookOf = (symbol: string) => {
     const book = books.get(symbol);
@@ -224,14 +237,14 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
   function arrive(order: ScriptedBookOrder) {
     const book = bookOf(order.symbol);
     // Departures at the same moment come before the arrival.
-    removeLeft(book, order.at);
+    removeDeparted(book, order.at);
     // A marketable Book Order never waits: whatever it can't fill is dropped.
     if (order.type === "marketable") {
       recordTrades(take(book, order.side, order.quantity), null, arrivalTime(order.at));
       return;
     }
-    const price = "price" in order ? uncrossed(order.side, order.price, book) : restingPrice(order, { lastPrice: book.lastPrice, bestBid: bestBid(book), bestAsk: bestAsk(book) });
-    rest(book, order.side, { price, quantity: order.quantity, leavesAt: order.at + order.lifetime });
+    const target = "price" in order ? order.price : targetPrice(order, book.lastPrice);
+    rest(book, order.side, { price: uncrossed(book, order.side, target), quantity: order.quantity, leavesAt: order.at + order.lifetime });
   }
 
   /**
@@ -239,12 +252,12 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
    * happens at the first moment of Market Hours with that much open time behind it, so one that
    * falls exactly at the close happens at the next open; that is why a closed target reads to just before.
    */
-  const arrivalTime = (at: number) => afterOpenTime(from.marketClock, at - from.openTime);
+  const arrivalTime = (at: number) => afterOpenTime(arrivalsFrom.marketClock, at - arrivalsFrom.openTime);
   function catchUp() {
     const target = isMarketHours(marketClock) ? openTime : openTime - 1;
     if (target <= readTo) return;
     for (const order of bookOrders.readUntil(target)) arrive(order);
-    for (const book of books.values()) removeLeft(book, target);
+    for (const book of books.values()) removeDeparted(book, target);
     readTo = target;
   }
 
@@ -253,7 +266,7 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
   function snapshot(): Snapshot {
     return {
       lastPrices: new Map([...books].map(([symbol, book]) => [symbol, book.lastPrice])),
-      buyingPower: cash() - heldForWaitingBuys(),
+      buyingPower: buyingPower(),
       availableQuantity: availableQuantity(),
       holdings: holdings(),
       asks: new Map([...books].map(([symbol, book]) => [symbol, book.asks.map(({ price, quantity }) => ({ price, quantity }))])),
@@ -261,14 +274,11 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
     };
   }
   // Cash and Holdings are worked out from the Ledger, never stored (ADR 0001).
-  const cash = () =>
-    ledger.reduce((sum, e) => {
-      if (e.kind === "deposit") return sum + e.cents;
-      return sum + (e.side === "sell" ? 1 : -1) * e.quantity * e.price;
-    }, 0);
+  // A buy Fill adds shares and takes Cash; a sell Fill does the opposite.
+  const cash = () => ledger.reduce((sum, e) => (e.kind === "deposit" ? sum + e.cents : sum - sharesIn(e) * e.price), 0);
+  const buyingPower = () => cash() - heldForWaitingBuys();
   /** The Trader's Orders still waiting in a book. */
-  const waitingOrders = () =>
-    orders.filter((o): o is ApprovedRecord => o.verdict === "Approved" && (o.status === "Open" || o.status === "Partially Filled"));
+  const waitingOrders = () => orders.filter(isWaiting);
   /** Each waiting buy holds back Remaining Quantity × Limit Price from Buying Power. */
   const heldForWaitingBuys = () =>
     waitingOrders().reduce((sum, o) => (o.side === "buy" ? sum + o.remainingQuantity * (o.limitPrice ?? 0) : sum), 0);
@@ -284,7 +294,7 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
   function holdings(): Map<string, number> {
     const owned = new Map<string, number>();
     for (const e of ledger) {
-      if (e.kind === "fill") owned.set(e.symbol, (owned.get(e.symbol) ?? 0) + (e.side === "buy" ? e.quantity : -e.quantity));
+      if (e.kind === "fill") owned.set(e.symbol, (owned.get(e.symbol) ?? 0) + sharesIn(e));
     }
     return new Map(SYMBOLS.map(({ symbol }) => [symbol, owned.get(symbol) ?? 0] as const).filter(([, quantity]) => quantity > 0));
   }
@@ -337,7 +347,7 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
 
   /** Moves the Market Clock to `to` and runs the Book Orders up to it. */
   function moveTo(to: number) {
-    from = { marketClock, openTime };
+    arrivalsFrom = { marketClock, openTime };
     openTime += openTimeBetween(marketClock, to);
     marketClock = to;
     catchUp();
@@ -347,13 +357,6 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
     const closes = waitingOrders().map((o) => closeOf(o.submittedAt));
     return closes.length === 0 ? null : Math.min(...closes);
   }
-
-  const savedSide = (list: readonly Resting[]): SavedResting[] =>
-    list.map((e) =>
-      e.orderId === undefined
-        ? { price: e.price, quantity: e.quantity, remainingLifetime: e.leavesAt - openTime }
-        : { price: e.price, quantity: e.quantity, orderId: e.orderId },
-    );
 
   const desk: Desk = {
     advance(toMarketTime) {
@@ -373,32 +376,42 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
     },
 
     deposit(cents) {
-      if (!Number.isInteger(cents) || cents <= 0) {
-        throw new Error(`A Deposit must be a whole number of cents above 0, but it was ${cents} cents.`);
-      }
+      if (!Number.isInteger(cents) || cents <= 0) throw new Error(depositRefusal(`${cents} cents`));
       ledger.push({ kind: "deposit", at: marketClock, cents });
     },
 
     submitOrder(order) {
       const verdict = judgeOrder(order, snapshot());
-      const record: OrderRecord = {
+      const submitted = {
         id: orders.length + 1,
         submittedAt: marketClock,
         symbol: order.symbol,
         side: order.side,
         orderType: order.orderType,
-        quantity: order.quantity,
-        ...(order.orderType === "limit" ? { limitPrice: order.limitPrice } : {}),
         lastPrice: books.get(order.symbol)?.lastPrice ?? null,
-        ...(verdict.verdict === "Blocked"
-          ? { verdict: "Blocked" as const, violations: verdict.violations }
-          : { verdict: "Approved" as const, status: "Open" as const, filledQuantity: 0, remainingQuantity: order.quantity, fills: [] }),
+      };
+      if (verdict.verdict === "Blocked") {
+        const limitPrice = order.orderType === "limit" ? { limitPrice: order.limitPrice } : {};
+        const record: OrderRecord = { ...submitted, quantity: order.quantity, ...limitPrice, verdict: "Blocked", violations: verdict.violations };
+        orders.push(record);
+        return copyOrder(record);
+      }
+      // Approved, so the Rules have checked the Quantity is a whole number above 0 and any Limit Price is in whole cents.
+      const quantity = order.quantity!;
+      const limitPrice = order.orderType === "limit" ? order.limitPrice! : null;
+      const record: ApprovedRecord = {
+        ...submitted,
+        quantity,
+        ...(limitPrice === null ? {} : { limitPrice }),
+        verdict: "Approved",
+        status: "Open",
+        filledQuantity: 0,
+        remainingQuantity: quantity,
+        fills: [],
       };
       orders.push(record);
-      if (record.verdict === "Approved") {
-        if (order.orderType === "market") fillMarketOrder(record);
-        else placeLimitOrder(record, order.limitPrice);
-      }
+      if (limitPrice === null) fillMarketOrder(record);
+      else placeLimitOrder(record, limitPrice);
       return copyOrder(record);
     },
     cancel(orderId) {
@@ -406,19 +419,18 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
       if (!order) throw new Error(`There is no Order ${orderId}.`);
       const why = notWaiting(order);
       if (why !== null) throw new Error(`Order ${orderId} can't be cancelled: ${why}`);
-      stopWaiting(order as ApprovedRecord, "Cancelled");
+      stopWaiting(order as ApprovedRecord, "Cancelled"); // notWaiting returned null, so it is waiting
       return copyOrder(order);
     },
 
     view() {
-      const held = heldForWaitingBuys();
       const holdingsView = [...holdings()].map(([symbol, quantity]) => ({ symbol, quantity, value: quantity * bookOf(symbol).lastPrice }));
       return {
         marketClock,
         marketOpen: isMarketHours(marketClock),
         cash: cash(),
-        heldForWaitingBuys: held,
-        buyingPower: cash() - held,
+        heldForWaitingBuys: heldForWaitingBuys(),
+        buyingPower: buyingPower(),
         holdings: holdingsView,
         holdingsTotal: holdingsView.reduce((sum, h) => sum + h.value, 0),
         symbols: SYMBOLS.map(({ symbol, name }) => {
@@ -443,9 +455,9 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
         marketClock,
         openTime,
         readTo,
-        from: { ...from },
+        arrivalsFrom: { ...arrivalsFrom },
         bookOrders: bookOrders.toSaved(),
-        books: [...books].map(([symbol, book]) => ({ symbol, lastPrice: book.lastPrice, bids: savedSide(book.bids), asks: savedSide(book.asks) })),
+        books: [...books].map(([symbol, book]) => ({ symbol, ...saveBook(book, openTime) })),
         orders: orders.map(copyOrder),
         ledger: ledger.map((e) => ({ ...e })),
       };
@@ -458,6 +470,17 @@ function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk;
       for (const order of bookOrders.readUntil(0)) arrive(order);
     },
   };
+}
+
+/** The reason every refused Deposit gives, with what was sent (`shown`); the HTTP layer uses it too. */
+export const depositRefusal = (shown: string) => `A Deposit must be a whole number of cents above 0, but it was ${shown}.`;
+
+/** Shares a Fill adds to its Holding: its Quantity for a buy, minus its Quantity for a sell. */
+const sharesIn = (fill: { side: Side; quantity: number }) => (fill.side === "buy" ? fill.quantity : -fill.quantity);
+
+/** An Open or Partially Filled Order, still waiting in a book. */
+function isWaiting(order: OrderRecord): order is ApprovedRecord {
+  return order.verdict === "Approved" && (order.status === "Open" || order.status === "Partially Filled");
 }
 
 /** Why an Order is not waiting, in plain words; null while it is Open or Partially Filled. */
@@ -480,13 +503,4 @@ function notWaiting(order: OrderRecord): string | null {
 function copyOrder(order: OrderRecord): OrderRecord {
   if (order.verdict === "Blocked") return { ...order, violations: order.violations.map((v) => ({ ...v })) };
   return { ...order, fills: order.fills.map((f) => ({ ...f })) };
-}
-
-/** A resting price never crosses the opposite best price, and is never below 1 cent. */
-function uncrossed(side: Side, price: number, book: OrderBook): number {
-  const ask = bestAsk(book);
-  const bid = bestBid(book);
-  if (side === "buy" && ask !== null) price = Math.min(price, ask - 1);
-  if (side === "sell" && bid !== null) price = Math.max(price, bid + 1);
-  return Math.max(1, price);
 }

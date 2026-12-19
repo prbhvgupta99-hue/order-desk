@@ -43,9 +43,11 @@ function renderHoldings(snapshot) {
 const statusOf = (order) => (order.verdict === "Blocked" ? "Blocked" : order.status);
 const pill = (text) => '<span class="pill ' + esc(text.split(" ")[0]) + '">' + esc(text) + "</span>";
 const timeFormat = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// A Blocked Order may have no Quantity or Limit Price (null: none was entered).
+const orNotEntered = (value, show) => (value === null ? "?" : show(value));
 const orderText = (order) =>
-  esc(order.side) + " " + esc(order.quantity) + " " + esc(order.symbol) + " " +
-  (order.orderType === "limit" ? "@ " + money(order.limitPrice) : "at market");
+  esc(order.side) + " " + orNotEntered(order.quantity, esc) + " " + esc(order.symbol) + " " +
+  (order.orderType === "limit" ? "@ " + orNotEntered(order.limitPrice, money) : "at market");
 const fillsText = (order) =>
   order.verdict === "Approved" ? order.fills.map((f) => f.quantity + "@" + money(f.price)).join(", ") : "";
 // Filled and Remaining Quantity; a Blocked Order has neither.
@@ -151,13 +153,23 @@ function showError(id, message) {
   el(id).hidden = !message;
 }
 
+// Set when Order Desk replies 503: a save failed and it is stopping. The page keeps the message and stops polling.
+let stoppedMessage = null;
+let poller;
+
 async function api(method, path, body) {
+  if (stoppedMessage) throw new Error(stoppedMessage);
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json();
+  if (response.status === 503) {
+    stoppedMessage = data.error || "Order Desk has stopped.";
+    clearInterval(poller);
+    showError("error", stoppedMessage);
+  }
   if (!response.ok) throw new Error(data.error || "Order Desk replied " + response.status + ".");
   return data;
 }
@@ -167,13 +179,17 @@ async function poll() {
     render(await api("GET", "/api/snapshot"));
     showError("error", "");
   } catch {
-    showError("error", "Can't reach Order Desk. Is it still running?");
+    showError("error", stoppedMessage ?? "Can't reach Order Desk. Is it still running?");
   }
 }
 
-/** Dollars typed by the Trader, as cents. Anything not in whole cents is sent as is, so the desk explains what is wrong. */
+/**
+ * Dollars typed by the Trader, as cents. Anything not in whole cents is sent as is, so the Rules explain
+ * what is wrong; a blank box or text that is not a number is NaN, which JSON sends as null (none entered).
+ */
 function toCents(text) {
   const clean = String(text).trim().replace(/[$,]/g, "");
+  if (clean === "") return NaN;
   const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(clean);
   if (match) return Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0"));
   return Number(clean) * 100;
@@ -233,8 +249,8 @@ orderForm.addEventListener("submit", async (event) => {
     symbol: selected,
     side: event.submitter ? event.submitter.value : "buy",
     orderType,
-    // Sent as typed, so the Rules explain a bad Quantity.
-    quantity: quantityText === "" ? NaN : Number(quantityText),
+    // Sent as typed, so the Rules explain a bad Quantity; null when blank or not a number.
+    quantity: quantityText === "" || Number.isNaN(Number(quantityText)) ? null : Number(quantityText),
   };
   if (orderType === "limit") order.limitPrice = toCents(orderForm.limitPrice.value);
   try {
@@ -264,4 +280,4 @@ el("symbol-orders").addEventListener("click", cancelOrder);
 el("all-orders-list").addEventListener("click", cancelOrder);
 
 poll();
-setInterval(poll, 1000);
+poller = setInterval(poll, 1000);

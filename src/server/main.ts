@@ -64,35 +64,37 @@ if (store.saved === null) {
   if (envSeed !== undefined && envSeed !== seed) console.log(`ORDER_DESK_SEED=${envSeed} is ignored: the save file already has seed ${seed}.`);
 }
 
-let stopping = false;
-/** Saves the desk. A failed save stops Order Desk, so what is in memory is never ahead of what is saved. */
-function save() {
+/** Saves the desk outside a request or tick; on failure, says why and returns false. */
+function saveDesk(when: string): boolean {
   try {
     store.save(desk.toSaved());
+    return true;
   } catch (error) {
-    console.error(`Order Desk could not save to ${savePath} and is stopping: ${(error as Error).message}`);
-    // Give the reply with the error a moment to reach the page, then stop without saving again.
-    setTimeout(() => void stop(1, false), 100);
-    throw error;
+    console.error(`Order Desk could not save to ${savePath}${when}: ${(error as Error).message}`);
+    return false;
   }
 }
-try {
-  store.save(desk.toSaved());
-} catch (error) {
-  console.error(`Order Desk could not save to ${savePath}: ${(error as Error).message}`);
+if (!saveDesk("")) {
   store.release();
   process.exit(1);
 }
 
-const server = await startServer({ port, now: () => Date.now(), desk, save });
+// A failed save in a request or a clock tick stops Order Desk, so what is in memory is never ahead of what
+// is saved (ADR 0007). Until then every request gets the error, so the page's next poll (each second) shows why.
+const PAGE_SEES_ERROR_MS = 2_500;
+let stopping = false;
+const server = await startServer({
+  port,
+  now: () => Date.now(),
+  desk,
+  save: () => store.save(desk.toSaved()),
+  onSaveFailed: (error) => {
+    console.error(`${error.message} (save file ${savePath})`);
+    setTimeout(() => void stop(1, false), PAGE_SEES_ERROR_MS);
+  },
+});
 const ticker = setInterval(() => {
-  if (stopping) return;
-  server.driver.tick();
-  try {
-    save();
-  } catch {
-    // stop() is already on its way.
-  }
+  if (!stopping) void server.tick();
 }, 250);
 console.log(`Order Desk is running at ${server.url} (Ctrl+C to stop)`);
 
@@ -101,14 +103,7 @@ async function stop(code: number, saveFirst: boolean) {
   stopping = true;
   clearInterval(ticker);
   await server.close();
-  if (saveFirst) {
-    try {
-      store.save(desk.toSaved());
-    } catch (error) {
-      console.error(`Order Desk could not save to ${savePath} while stopping: ${(error as Error).message}`);
-      code = 1;
-    }
-  }
+  if (saveFirst && !saveDesk(" while stopping")) code = 1;
   store.release();
   process.exit(code);
 }

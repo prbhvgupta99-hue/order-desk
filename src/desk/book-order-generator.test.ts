@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createBookOrderGenerator, restoreBookOrderGenerator, restingPrice, type BookOrder } from "./book-order-generator.js";
+import { createBookOrderGenerator, restoreBookOrderGenerator, targetPrice, type BookOrder } from "./book-order-generator.js";
 
 const MINUTE = 60_000;
 const SYMBOLS = ["AAPL", "MSFT", "NVDA", "KO", "F"];
@@ -187,32 +187,22 @@ describe("the Book Order model (ADR 0005)", () => {
   });
 });
 
-describe("restingPrice", () => {
+describe("targetPrice", () => {
   function bookOrder(overrides: Partial<Extract<BookOrder, { type: "resting" }>> = {}) {
     return { symbol: "AAPL", at: 0, side: "buy", quantity: 1, type: "resting", distancePct: 0.1, moodShiftPct: 0, lifetime: MINUTE, ...overrides } as Extract<BookOrder, { type: "resting" }>;
   }
-  const book = { lastPrice: 10000, bestBid: null, bestAsk: null };
 
   it("places a buy its distance below the Last Price, in whole cents", () => {
-    expect(restingPrice(bookOrder(), book)).toBe(9990);
+    expect(targetPrice(bookOrder(), 10000)).toBe(9990);
   });
 
   it("places a sell its distance above the Last Price", () => {
-    expect(restingPrice(bookOrder({ side: "sell", distancePct: 0.2 }), book)).toBe(10020);
+    expect(targetPrice(bookOrder({ side: "sell", distancePct: 0.2 }), 10000)).toBe(10020);
   });
 
   it("moves both sides with the Crowd Mood", () => {
     // $100.00 shifted up 0.5% is $100.50; 0.1% below that is $100.3995, rounded to $100.40.
-    expect(restingPrice(bookOrder({ moodShiftPct: 0.5 }), book)).toBe(10040);
-  });
-
-  it("never crosses the opposite best price", () => {
-    expect(restingPrice(bookOrder({ moodShiftPct: 0.5 }), { ...book, bestAsk: 10000 })).toBe(9999);
-    expect(restingPrice(bookOrder({ side: "sell", distancePct: 0.2 }), { ...book, bestBid: 10030 })).toBe(10031);
-  });
-
-  it("never goes below 1 cent", () => {
-    expect(restingPrice(bookOrder(), { lastPrice: 1, bestBid: null, bestAsk: 1 })).toBe(1);
+    expect(targetPrice(bookOrder({ moodShiftPct: 0.5 }), 10000)).toBe(10040);
   });
 });
 

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { createDesk, scriptedBookOrders } from "../desk/desk.js";
 import { startServer, type RunningServer } from "./server.js";
 
 const open = Date.parse("2026-12-16T14:30:00Z");
@@ -9,7 +10,7 @@ afterEach(async () => {
 
 describe("the real server (smoke test)", () => {
   it("listens on 127.0.0.1 and serves the snapshot and the page", async () => {
-    server = await startServer({ port: 0, now: () => 0, startAt: open });
+    server = await startServer({ port: 0, now: () => 0, desk: createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) }) });
     expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
 
     const snapshot = await fetch(`${server.url}/api/snapshot`);

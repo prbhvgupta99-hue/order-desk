@@ -18,7 +18,8 @@ function setup(bookOrders: ScriptedBookOrder[] = []) {
   const save = () => {
     saves.push(desk.view().cash);
   };
-  return { desk, handle: createHandler({ desk, driver, save }), saves };
+  const { handle, tick } = createHandler({ desk, driver, save });
+  return { desk, handle, tick, saves };
 }
 
 describe("GET /api/snapshot", () => {
@@ -65,7 +66,7 @@ describe("POST /api/deposits", () => {
         savedCash.push(desk.view().cash);
         finishSave = resolve;
       });
-    const handle = createHandler({ desk, driver, save });
+    const { handle } = createHandler({ desk, driver, save });
     let replied = false;
     const reply = handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) }).then(
       (response) => ((replied = true), response),
@@ -112,7 +113,7 @@ describe("POST /api/clock", () => {
     const desk = createDesk({ startAt, bookOrders: scriptedBookOrders([]) });
     const driver = createClockDriver({ now: () => realTime, desk });
     let saves = 0;
-    const handle = createHandler({ desk, driver, save: () => void saves++ });
+    const { handle } = createHandler({ desk, driver, save: () => void saves++ });
     const post = (body: unknown) => handle({ method: "POST", path: "/api/clock", body: JSON.stringify(body) });
     return { desk, post, pass: (ms: number) => (realTime += ms), saves: () => saves };
   }
@@ -231,13 +232,40 @@ describe("POST /api/orders", () => {
     [{ side: "buy", orderType: "market", quantity: 1 }, "Choose a Symbol for the Order."],
     [{ symbol: "AAPL", side: "hold", orderType: "market", quantity: 1 }, "The Order must be a buy or a sell."],
     [{ symbol: "AAPL", side: "buy", orderType: "stop", quantity: 1 }, "The Order must be a Limit Order or a Market Order."],
-    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "Enter the number of shares as a number."],
-    [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 }, "A Limit Order needs a price in whole cents."],
-  ])("refuses %j with a 400 and the reason, and keeps nothing", async (body, error) => {
+    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "The Quantity must be sent as a number, or null when none was entered."],
+    [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: "100" }, "The Limit Price must be sent as a number of cents, or null when none was entered."],
+  ])("refuses a structurally broken body %j with a 400 and the reason, and keeps nothing", async (body, error) => {
     const { handle, desk, saves } = setup();
     expect(await post(handle, body)).toEqual({ status: 400, body: { error } });
     expect(desk.view().orders).toEqual([]);
     expect(saves).toEqual([]);
+  });
+});
+
+describe("POST /api/orders: whatever the page can send reaches the Rules and Order History", () => {
+  const post = (handle: ReturnType<typeof setup>["handle"], body: unknown) =>
+    handle({ method: "POST", path: "/api/orders", body: JSON.stringify(body) });
+
+  it.each([
+    ["a blank Quantity (the page sends null)", { symbol: "AAPL", side: "buy", orderType: "market", quantity: null }, "positive-whole-quantity"],
+    ["no Quantity at all", { symbol: "AAPL", side: "buy", orderType: "market" }, "positive-whole-quantity"],
+    ["a fractional Quantity", { symbol: "AAPL", side: "sell", orderType: "market", quantity: 2.5 }, "positive-whole-quantity"],
+    ["a Limit Price not in whole cents (1.234 typed)", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: 123.4 }, "whole-cent-limit-price"],
+    ["a blank Limit Price (the page sends null)", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: null }, "whole-cent-limit-price"],
+    ["no Limit Price at all", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 }, "whole-cent-limit-price"],
+  ])("keeps an Order with %s as Blocked, replies 200 and saves", async (_, body, rule) => {
+    const { handle, desk, saves } = setup();
+    const response = await post(handle, body);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ order: { id: 1, verdict: "Blocked", violations: [{ rule }] } });
+    expect(desk.view().orders).toHaveLength(1);
+    expect(saves).toHaveLength(1);
+  });
+
+  it("keeps a missing Quantity and Limit Price as null in Order History", async () => {
+    const { handle, desk } = setup();
+    await post(handle, { symbol: "AAPL", side: "buy", orderType: "limit" });
+    expect(desk.view().orders[0]).toMatchObject({ quantity: null, limitPrice: null, verdict: "Blocked" });
   });
 });
 
@@ -277,17 +305,66 @@ describe("POST /api/orders/:id/cancel", () => {
   });
 });
 
+describe("the clock tick", () => {
+  it("advances the desk to now and saves", async () => {
+    const { desk, tick, saves } = setup();
+    await tick();
+    expect(desk.view().marketClock).toBe(open + 60_000);
+    expect(saves).toHaveLength(1);
+  });
+});
+
 describe("a failed save", () => {
-  it("replies 500 with a message that the desk could not be saved and Order Desk has stopped", async () => {
+  const stopped = { status: 503, body: { error: expect.stringMatching(/could not save.*stopped.*ENOSPC/s) } };
+  function failingSetup() {
     const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
-    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
+    const driver: ClockDriver = { tick: () => desk.advance(desk.view().marketClock + 60_000), speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     const save = () => {
       throw new Error("ENOSPC: no space left on device");
     };
-    const handle = createHandler({ desk, driver, save });
+    return { desk, ...createHandler({ desk, driver, save }) };
+  }
+
+  it("replies 503 with a message that the desk could not be saved and Order Desk has stopped", async () => {
+    const { handle } = failingSetup();
     const response = await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
-    expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: expect.stringMatching(/could not save.*stopped.*ENOSPC/s) });
+    expect(response).toEqual(stopped);
+  });
+
+  it("after a failed save, every request gets the same error and nothing changes, so the page sees why", async () => {
+    const { handle, desk } = failingSetup();
+    await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
+    const clock = desk.view().marketClock;
+    expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual(stopped);
+    expect(await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) })).toEqual(stopped);
+    expect(desk.view()).toMatchObject({ marketClock: clock, cash: 100 });
+  });
+
+  it("in a clock tick gives the page the error on its next request, and the clock stops", async () => {
+    const { handle, tick, desk } = failingSetup();
+    await tick();
+    const clock = desk.view().marketClock;
+    expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual(stopped);
+    await tick();
+    expect(desk.view().marketClock).toBe(clock);
+  });
+
+  it("calls onSaveFailed once, with the error, so the entry point can stop Order Desk", async () => {
+    const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
+    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
+    const failures: string[] = [];
+    const { tick, handle } = createHandler({
+      desk,
+      driver,
+      save: () => {
+        throw new Error("ENOSPC");
+      },
+      onSaveFailed: (error) => void failures.push(error.message),
+    });
+    await tick();
+    await tick();
+    await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
+    expect(failures).toEqual([expect.stringMatching(/could not save.*ENOSPC/s)]);
   });
 });
 

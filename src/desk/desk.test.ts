@@ -170,6 +170,12 @@ describe("Book Orders trading with each other", () => {
     });
   });
 
+  it("a resting Book Order never waits below 1 cent, even when that means meeting the best ask", () => {
+    const desk = deskWith([resting("sell", 2, 1, 0, 600, "F"), resting("buy", 3, 1, 1, 600, "F")]);
+    desk.advance(open + MINUTE);
+    expect(desk.view().symbols[4]).toMatchObject({ lastPrice: 1_000, bids: [{ price: 1, quantity: 3 }], asks: [{ price: 1, quantity: 2 }] });
+  });
+
   it("each Symbol has its own book", () => {
     const desk = deskWith([resting("sell", 10, 6_010, 0, 600, "KO"), ask(10, 19_010), marketable("buy", 4, 1, "KO")]);
     desk.advance(open + MINUTE);
@@ -784,8 +790,10 @@ describe("Saving and restoring", () => {
     }
   });
 
-  it("refuses a snapshot of another version", () => {
-    const saved = { ...deskWith([]).toSaved(), version: DESK_SAVE_VERSION + 1 };
-    expect(() => restoreDesk(saved, { bookOrders: noBookOrders })).toThrow(/version/);
+  it("the Market Clock stands still across a save and restore: the restored desk is at the saved time", () => {
+    const desk = deskWith([]);
+    desk.advance(open + 42 * MINUTE);
+    const restored = roundTrip(desk);
+    expect(restored.view().marketClock).toBe(open + 42 * MINUTE);
   });
 });
