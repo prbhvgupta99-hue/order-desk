@@ -26,11 +26,18 @@ describe("the real server (smoke test)", () => {
       holdingsTotal: 0,
       orders: [],
       speed: 1,
+      timeZone: "America/New_York",
     });
     expect(symbols.map((s) => s.symbol)).toEqual(["AAPL", "MSFT", "NVDA", "KO", "F"]);
 
     const page = await fetch(server.url);
     expect(page.headers.get("content-type")).toMatch(/^text\/html/);
     expect(await page.text()).toContain("Order Desk");
+
+    const script = await fetch(server.url + "/page.js");
+    expect(script.headers.get("content-type")).toMatch(/^text\/javascript/);
+    const source = await script.text();
+    expect(source).toContain("/api/snapshot");
+    expect(source).not.toMatch(/^\s*import /m);
   });
 });

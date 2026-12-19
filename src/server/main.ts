@@ -93,7 +93,7 @@ const server = await startServer({
     setTimeout(() => void stop(1, false), PAGE_SEES_ERROR_MS);
   },
 });
-const ticker = setInterval(() => {
+const tickTimer = setInterval(() => {
   if (!stopping) void server.tick();
 }, 250);
 console.log(`Order Desk is running at ${server.url} (Ctrl+C to stop)`);
@@ -101,7 +101,7 @@ console.log(`Order Desk is running at ${server.url} (Ctrl+C to stop)`);
 async function stop(code: number, saveFirst: boolean) {
   if (stopping) return;
   stopping = true;
-  clearInterval(ticker);
+  clearInterval(tickTimer);
   await server.close();
   if (saveFirst && !saveDesk(" while stopping")) code = 1;
   store.release();

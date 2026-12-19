@@ -3,11 +3,14 @@
  * everywhere else, time is UTC epoch milliseconds (ADR 0003, ADR 0006).
  */
 
+/** The Market Clock's time zone. The HTTP snapshot hands it to the page so the page never names it. */
+export const MARKET_TIME_ZONE = "America/New_York";
+
 const OPEN_MS = (9 * 60 + 30) * 60_000;
 const CLOSE_MS = 16 * 60 * 60_000;
 
 const newYork = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York",
+  timeZone: MARKET_TIME_ZONE,
   hourCycle: "h23",
   weekday: "short",
   year: "numeric",

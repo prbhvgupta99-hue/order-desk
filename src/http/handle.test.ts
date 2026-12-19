@@ -27,7 +27,7 @@ describe("GET /api/snapshot", () => {
     const { handle } = setup();
     expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed: 1 },
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed: 1, timeZone: "America/New_York" },
     });
   });
 
@@ -52,6 +52,7 @@ describe("POST /api/deposits", () => {
         buyingPower: 250_000,
         holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [],
         speed: 1,
+        timeZone: "America/New_York",
       },
     });
   });
@@ -122,7 +123,7 @@ describe("POST /api/clock", () => {
     const { post } = clockSetup(open);
     expect(await post({ speed })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed },
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed, timeZone: "America/New_York" },
     });
   });
 
@@ -145,6 +146,7 @@ describe("POST /api/clock", () => {
         buyingPower: 0,
         holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [],
         speed: 1,
+        timeZone: "America/New_York",
       },
     });
     expect(saves()).toBe(1);
@@ -213,6 +215,7 @@ describe("POST /api/orders", () => {
           symbols: expect.any(Array),
           orders: [order],
           speed: 1,
+          timeZone: "America/New_York",
         },
       },
     });

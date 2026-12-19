@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { createClockDriver } from "../clock-driver/clock-driver.js";
 import type { Desk } from "../desk/desk.js";
 import { createHandler, type HttpResponse } from "../http/handle.js";
@@ -20,7 +22,6 @@ export type ServerOptions = {
 
 export type RunningServer = {
   url: string;
-  desk: Desk;
   /** The clock tick: advances the desk to now and saves (see Handler.tick). */
   tick(): Promise<void>;
   close(): Promise<void>;
@@ -31,10 +32,23 @@ const HOST = "127.0.0.1";
 /** The page's static files, by URL path. Only these are served. */
 const pageFiles: Record<string, { file: string; type: string }> = {
   "/": { file: "index.html", type: "text/html; charset=utf-8" },
-  "/page.js": { file: "page.js", type: "text/javascript; charset=utf-8" },
   "/page.css": { file: "page.css", type: "text/css; charset=utf-8" },
 };
 const pageDir = new URL("../page/", import.meta.url);
+
+/** The page's script: page.ts and what it imports, bundled for the browser by esbuild. */
+async function bundlePage(): Promise<string> {
+  const result = await build({
+    entryPoints: [fileURLToPath(new URL("page.ts", pageDir))],
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    target: "es2022",
+    logLevel: "silent",
+  });
+  return result.outputFiles[0]!.text;
+}
 
 /** Wires the desk, the clock driver and the HTTP layer into node:http, listening only on 127.0.0.1. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
@@ -50,9 +64,19 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
   });
 
+  // Bundled once, on the first request for /page.js.
+  let pageScript: Promise<string> | null = null;
+
   async function serve(request: IncomingMessage, response: ServerResponse) {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
     const method = request.method ?? "GET";
+    if (method === "GET" && path === "/page.js") {
+      pageScript ??= bundlePage();
+      const script = await pageScript;
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
+      response.end(script);
+      return;
+    }
     const page = pageFiles[path];
     if (method === "GET" && page) {
       const content = await readFile(new URL(page.file, pageDir));
@@ -72,7 +96,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   return {
     url: `http://${HOST}:${actualPort}`,
-    desk,
     tick,
     close: () =>
       new Promise<void>((resolve, reject) => {

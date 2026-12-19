@@ -19,5 +19,5 @@
     "noEmit": true
   },
   "include": ["src", "*.ts"],
-  "exclude": ["node_modules", "factory-scaffold"]
+  "exclude": ["node_modules", "factory-scaffold", "src/page/page.ts"]
 }

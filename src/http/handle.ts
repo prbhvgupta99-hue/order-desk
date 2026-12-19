@@ -1,12 +1,13 @@
 import { SPEEDS, type ClockDriver, type Speed } from "../clock-driver/clock-driver.js";
-import { depositRefusal, type Desk, type DeskView } from "../desk/desk.js";
+import { depositRefusal, type Desk, type DeskView, type OrderRecord } from "../desk/desk.js";
+import { MARKET_TIME_ZONE } from "../market-hours/market-hours.js";
 import type { Order } from "../rules/judge-order.js";
 
 export type HttpRequest = { method: string; path: string; body?: string };
 export type HttpResponse = { status: number; body: unknown };
 
-/** What GET /api/snapshot serves: the desk's view plus the clock driver's speed. */
-export type DeskSnapshot = DeskView & { speed: number };
+/** What GET /api/snapshot serves: the desk's view, the clock driver's speed, and the time zone the page writes Market Clock times in. */
+export type DeskSnapshot = DeskView & { speed: number; timeZone: string };
 
 export type HandlerOptions = {
   desk: Desk;
@@ -35,7 +36,7 @@ class SaveFailed extends Error {}
  * Once a save has failed, every request gets that error, so the page shows why Order Desk stopped.
  */
 export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptions): Handler {
-  const snapshot = (): DeskSnapshot => ({ ...desk.view(), speed: driver.speed() });
+  const snapshot = (): DeskSnapshot => ({ ...desk.view(), speed: driver.speed(), timeZone: MARKET_TIME_ZONE });
   let saveFailed: SaveFailed | null = null;
 
   async function saveOrStop() {
@@ -53,6 +54,12 @@ export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptio
   async function runAndReplyWithSnapshot(action: () => void): Promise<HttpResponse> {
     await runAndSave(action);
     return { status: 200, body: snapshot() };
+  }
+
+  /** Runs a Trader action on one Order at now and saves, then replies with that Order and the new snapshot. */
+  async function runAndReplyWithOrder(action: () => OrderRecord): Promise<HttpResponse> {
+    const order = await runAndSave(action);
+    return { status: 200, body: { order, snapshot: snapshot() } };
   }
 
   /** Advances the desk to now, runs the Trader action (its errors become a 400), then saves. */
@@ -77,8 +84,7 @@ export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptio
     },
     "POST /api/orders": async (request) => {
       const order = orderFields(jsonObject(request.body));
-      const record = await runAndSave(() => desk.submitOrder(order));
-      return { status: 200, body: { order: record, snapshot: snapshot() } };
+      return runAndReplyWithOrder(() => desk.submitOrder(order));
     },
     "POST /api/clock": async (request) => {
       const control = clockControl(jsonObject(request.body));
@@ -88,8 +94,7 @@ export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptio
 
   /** POST /api/orders/:id/cancel, where :id is an Order id. */
   async function cancelRoute(orderId: number): Promise<HttpResponse> {
-    const record = await runAndSave(() => desk.cancel(orderId));
-    return { status: 200, body: { order: record, snapshot: snapshot() } };
+    return runAndReplyWithOrder(() => desk.cancel(orderId));
   }
 
   async function handle(request: HttpRequest): Promise<HttpResponse> {

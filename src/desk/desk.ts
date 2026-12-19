@@ -478,8 +478,8 @@ export const depositRefusal = (shown: string) => `A Deposit must be a whole numb
 /** Shares a Fill adds to its Holding: its Quantity for a buy, minus its Quantity for a sell. */
 const sharesIn = (fill: { side: Side; quantity: number }) => (fill.side === "buy" ? fill.quantity : -fill.quantity);
 
-/** An Open or Partially Filled Order, still waiting in a book. */
-function isWaiting(order: OrderRecord): order is ApprovedRecord {
+/** An Open or Partially Filled Order, still waiting in a book. The page uses it too, for its Cancel buttons. */
+export function isWaiting(order: OrderRecord): order is ApprovedRecord {
   return order.verdict === "Approved" && (order.status === "Open" || order.status === "Partially Filled");
 }
 
