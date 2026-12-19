@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createClockDriver } from "../clock-driver/clock-driver.js";
-import { createDesk, scriptedBookOrders, type BookOrderSource, type Desk } from "../desk/desk.js";
+import type { Desk } from "../desk/desk.js";
 import { createHandler, type HttpResponse } from "../http/handle.js";
 
 export type ServerOptions = {
@@ -14,15 +14,9 @@ export type ServerOptions = {
   save?: () => void | Promise<void>;
   /** Called once when a save fails; requests then get the error until Order Desk stops. */
   onSaveFailed?: (error: Error) => void;
-} & (
-  | {
-      /** Market Clock time a new desk starts at. */
-      startAt: number;
-      /** Book Orders for the new desk; none if left out. */
-      bookOrders?: BookOrderSource;
-    }
-  | { /** A desk made (or restored) by the entry point. */ desk: Desk }
-);
+  /** A desk made (or restored) by the entry point, or by a test. */
+  desk: Desk;
+};
 
 export type RunningServer = {
   url: string;
@@ -44,8 +38,7 @@ const pageDir = new URL("../page/", import.meta.url);
 
 /** Wires the desk, the clock driver and the HTTP layer into node:http, listening only on 127.0.0.1. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  const { port, now, save = () => {}, onSaveFailed } = options;
-  const desk = "desk" in options ? options.desk : createDesk({ startAt: options.startAt, bookOrders: options.bookOrders ?? scriptedBookOrders([]) });
+  const { port, now, desk, save = () => {}, onSaveFailed } = options;
   const driver = createClockDriver({ now, desk });
   const { handle, tick } = createHandler({ desk, driver, save, ...(onSaveFailed ? { onSaveFailed } : {}) });
 
