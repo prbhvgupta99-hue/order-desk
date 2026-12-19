@@ -89,7 +89,7 @@ A known tradable asset, from a fixed list. Each one has a **Last Price**.
 _Avoid_: Ticker, instrument
 
 **Last Price**:
-The price of the most recent trade in a **Symbol**'s **Order Book**. Each **Order** records the **Last Price** it was judged against.
+The price of the most recent trade in a **Symbol**'s **Order Book**. It moves only when a trade happens there, between **Book Orders** or with the **Trader**'s **Orders**; nothing else steers it. Before a **Symbol**'s first trade, it is that **Symbol**'s starting price. Each **Order** records the **Last Price** it was judged against.
 _Avoid_: Quote, current price
 
 **Price Band**:
@@ -101,8 +101,12 @@ The waiting buy and sell interest for one **Symbol**: the **Trader**'s waiting *
 _Avoid_: Exchange, depth
 
 **Book Order**:
-Simulated buy or sell interest in an **Order Book**, from other traders who are not modelled. It is never an **Order** and never appears in **Order History**.
+Simulated buy or sell interest in an **Order Book**, from other traders who are not modelled. A **Book Order** either waits in the book or trades at once against whatever is waiting; it never waits after trading. **Book Orders** fill against each other and against the **Trader**'s **Orders**, can leave without filling, and stay in the book overnight. They never react to the **Trader**. A **Book Order** is never an **Order** and never appears in **Order History**.
 _Avoid_: Quote, liquidity order
+
+**Crowd Mood**:
+How keen the traders behind a **Symbol**'s **Book Orders** are to buy rather than sell, right now. It drifts slowly and calms back toward even. When buyers are keen, more **Book Orders** trade at once on the buy side, and both sides place their waiting **Book Orders** a little higher. When sellers are keen, it is the other way round. It is a lean, not a price: the **Last Price** still moves only through trades. The **Trader** never sees it, and it never reacts to the **Trader**.
+_Avoid_: Sentiment, trend, reference price, bias
 
 **Best Bid**:
 The highest buy price waiting in an **Order Book**.
@@ -144,7 +148,7 @@ _Avoid_: Journal, transaction log
 One line in the **Ledger**: a **Deposit** or a **Fill**.
 
 **Deposit**:
-Money the **Trader** puts in, at the start or later, at any time of day, inside or outside **Market Hours**. Money never leaves; there is no withdrawal.
+Money the **Trader** puts in, at the start or later (the **Trader** starts with no **Cash**), at any time of day, inside or outside **Market Hours**. Money never leaves; there is no withdrawal.
 _Avoid_: Funding, top-up
 
 **Cash**:
