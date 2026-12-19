@@ -241,6 +241,42 @@ describe("POST /api/orders", () => {
   });
 });
 
+describe("POST /api/orders/:id/cancel", () => {
+  const limitBuy = { symbol: "AAPL", side: "buy" as const, orderType: "limit" as const, quantity: 4, limitPrice: 18_000 };
+  const cancel = (handle: ReturnType<typeof setup>["handle"], id: string) =>
+    handle({ method: "POST", path: `/api/orders/${id}/cancel` });
+
+  it("advances the desk to now, cancels, saves, and replies with the Order and the new snapshot", async () => {
+    const { handle, desk, saves } = setup();
+    desk.deposit(100_000);
+    desk.submitOrder(limitBuy);
+    const response = await cancel(handle, "1");
+    expect(response).toEqual({
+      status: 200,
+      body: {
+        order: expect.objectContaining({ id: 1, verdict: "Approved", status: "Cancelled", remainingQuantity: 4, fills: [] }),
+        snapshot: expect.objectContaining({ marketClock: open + 60_000, cash: 100_000, heldForWaitingBuys: 0, buyingPower: 100_000, speed: 1 }),
+      },
+    });
+    expect(saves).toEqual([100_000]);
+  });
+
+  it("replies 400 with the reason when the Order is no longer waiting, and saves nothing", async () => {
+    const { handle, desk, saves } = setup();
+    desk.deposit(100_000);
+    desk.submitOrder(limitBuy);
+    await cancel(handle, "1");
+    expect(await cancel(handle, "1")).toEqual({ status: 400, body: { error: "Order 1 can't be cancelled: it was already cancelled." } });
+    expect(await cancel(handle, "7")).toEqual({ status: 400, body: { error: "There is no Order 7." } });
+    expect(saves).toHaveLength(1);
+  });
+
+  it("replies 404 for an id that is not a whole number", async () => {
+    const { handle } = setup();
+    expect(await cancel(handle, "abc")).toEqual({ status: 404, body: { error: "There is no POST /api/orders/abc/cancel." } });
+  });
+});
+
 describe("unknown routes", () => {
   it("replies 404", async () => {
     const { handle } = setup();

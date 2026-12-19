@@ -62,8 +62,15 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
     },
   };
 
+  /** POST /api/orders/:id/cancel, where :id is an Order id. */
+  async function cancelRoute(orderId: number): Promise<HttpResponse> {
+    const record = await act(() => desk.cancel(orderId));
+    return { status: 200, body: { order: record, snapshot: snapshot() } };
+  }
+
   return async (request) => {
-    const route = routes[`${request.method} ${request.path}`];
+    const cancelMatch = request.method === "POST" ? /^\/api\/orders\/(\d+)\/cancel$/.exec(request.path) : null;
+    const route = cancelMatch ? () => cancelRoute(Number(cancelMatch[1])) : routes[`${request.method} ${request.path}`];
     if (!route) return { status: 404, body: { error: `There is no ${request.method} ${request.path}.` } };
     try {
       return await route(request);

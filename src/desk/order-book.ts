@@ -67,6 +67,12 @@ export function removeLeft(book: OrderBook, openTime: number): void {
   book.asks = book.asks.filter((e) => e.leavesAt > openTime);
 }
 
+/** Takes the Trader's Order `orderId` out of the book, if it is waiting there. */
+export function removeOrder(book: OrderBook, orderId: number): void {
+  book.bids = book.bids.filter((e) => e.orderId !== orderId);
+  book.asks = book.asks.filter((e) => e.orderId !== orderId);
+}
+
 /** Up to `count` price levels, best first, each with the total Quantity at that price. */
 export function levels(list: readonly Resting[], count: number): PriceLevel[] {
   const out: PriceLevel[] = [];
