@@ -784,6 +784,13 @@ describe("Saving and restoring", () => {
     }
   });
 
+  it("the Market Clock stands still across a save and restore: the restored desk is at the saved time", () => {
+    const desk = deskWith([]);
+    desk.advance(open + 42 * MINUTE);
+    const restored = roundTrip(desk);
+    expect(restored.view().marketClock).toBe(open + 42 * MINUTE);
+  });
+
   it("refuses a snapshot of another version", () => {
     const saved = { ...deskWith([]).toSaved(), version: DESK_SAVE_VERSION + 1 };
     expect(() => restoreDesk(saved, { bookOrders: noBookOrders })).toThrow(/version/);

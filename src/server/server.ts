@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { createClockDriver, type ClockDriver } from "../clock-driver/clock-driver.js";
+import { createClockDriver } from "../clock-driver/clock-driver.js";
 import { createDesk, scriptedBookOrders, type BookOrderSource, type Desk } from "../desk/desk.js";
 import { createHandler, type HttpResponse } from "../http/handle.js";
 
@@ -12,6 +12,8 @@ export type ServerOptions = {
   now: () => number;
   /** Saves the desk; every change is saved before its reply. Nothing is saved if left out. */
   save?: () => void | Promise<void>;
+  /** Called once when a save fails; requests then get the error until Order Desk stops. */
+  onSaveFailed?: (error: Error) => void;
 } & (
   | {
       /** Market Clock time a new desk starts at. */
@@ -22,7 +24,13 @@ export type ServerOptions = {
   | { /** A desk made (or restored) by the entry point. */ desk: Desk }
 );
 
-export type RunningServer = { url: string; desk: Desk; driver: ClockDriver; close(): Promise<void> };
+export type RunningServer = {
+  url: string;
+  desk: Desk;
+  /** The clock tick: advances the desk to now and saves (see Handler.tick). */
+  tick(): Promise<void>;
+  close(): Promise<void>;
+};
 
 const HOST = "127.0.0.1";
 
@@ -36,10 +44,10 @@ const pageDir = new URL("../page/", import.meta.url);
 
 /** Wires the desk, the clock driver and the HTTP layer into node:http, listening only on 127.0.0.1. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
-  const { port, now, save = () => {} } = options;
+  const { port, now, save = () => {}, onSaveFailed } = options;
   const desk = "desk" in options ? options.desk : createDesk({ startAt: options.startAt, bookOrders: options.bookOrders ?? scriptedBookOrders([]) });
   const driver = createClockDriver({ now, desk });
-  const handle = createHandler({ desk, driver, save });
+  const { handle, tick } = createHandler({ desk, driver, save, ...(onSaveFailed ? { onSaveFailed } : {}) });
 
   const server = createServer((request, response) => {
     serve(request, response).catch((error: unknown) => {
@@ -72,7 +80,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   return {
     url: `http://${HOST}:${actualPort}`,
     desk,
-    driver,
+    tick,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

@@ -11,22 +11,43 @@ export type DeskSnapshot = DeskView & { speed: number };
 export type HandlerOptions = {
   desk: Desk;
   driver: ClockDriver;
-  /** Saves the desk. Every route that changes the desk awaits it before replying. */
+  /** Saves the desk. Every route that changes the desk, and every clock tick, awaits it (before replying). */
   save: () => void | Promise<void>;
+  /** Called once, with the error, when a save fails, so the entry point can stop Order Desk (ADR 0007). */
+  onSaveFailed?: (error: Error) => void;
+};
+
+export type Handler = {
+  handle(request: HttpRequest): Promise<HttpResponse>;
+  /** The clock tick: advances the desk to now and saves. After a failed save it does nothing. */
+  tick(): Promise<void>;
 };
 
 /** A request the Trader got wrong: replied to with 400 and the message. */
 class BadRequest extends Error {}
 
-/** The desk changed but could not be saved: replied to with 500, and Order Desk stops (ADR 0007). */
+/** The desk changed but could not be saved: replied to with 503 from then on, and Order Desk stops (ADR 0007). */
 class SaveFailed extends Error {}
 
 /**
- * The HTTP layer as a plain function, so it is tested without a port. Before each Trader
+ * The HTTP layer as plain functions, so it is tested without a port. Before each Trader
  * action it advances the desk to now (driver.tick()), and it saves before it replies.
+ * Once a save has failed, every request gets that error, so the page shows why Order Desk stopped.
  */
-export function createHandler({ desk, driver, save }: HandlerOptions): (request: HttpRequest) => Promise<HttpResponse> {
+export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptions): Handler {
   const snapshot = (): DeskSnapshot => ({ ...desk.view(), speed: driver.speed() });
+  let saveFailed: SaveFailed | null = null;
+
+  async function saveOrStop() {
+    try {
+      await save();
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      saveFailed = new SaveFailed(`Order Desk could not save the desk, so it has stopped to keep what you see from getting ahead of what is saved. ${why}`);
+      onSaveFailed?.(saveFailed);
+      throw saveFailed;
+    }
+  }
 
   /** Runs a Trader action at now, saves, and replies with the new snapshot. */
   async function traderAction(action: () => void): Promise<HttpResponse> {
@@ -44,12 +65,7 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
       if (error instanceof Error) throw new BadRequest(error.message);
       throw error;
     }
-    try {
-      await save();
-    } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      throw new SaveFailed(`Order Desk could not save the desk, so it has stopped to keep what you see from getting ahead of what is saved. ${why}`);
-    }
+    await saveOrStop();
     return result;
   }
 
@@ -76,7 +92,8 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
     return { status: 200, body: { order: record, snapshot: snapshot() } };
   }
 
-  return async (request) => {
+  async function handle(request: HttpRequest): Promise<HttpResponse> {
+    if (saveFailed) return { status: 503, body: { error: saveFailed.message } };
     const cancelMatch = request.method === "POST" ? /^\/api\/orders\/(\d+)\/cancel$/.exec(request.path) : null;
     const route = cancelMatch ? () => cancelRoute(Number(cancelMatch[1])) : routes[`${request.method} ${request.path}`];
     if (!route) return { status: 404, body: { error: `There is no ${request.method} ${request.path}.` } };
@@ -84,10 +101,22 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
       return await route(request);
     } catch (error) {
       if (error instanceof BadRequest) return { status: 400, body: { error: error.message } };
-      if (error instanceof SaveFailed) return { status: 500, body: { error: error.message } };
+      if (error instanceof SaveFailed) return { status: 503, body: { error: error.message } };
       throw error;
     }
-  };
+  }
+
+  async function tick() {
+    if (saveFailed) return;
+    driver.tick();
+    try {
+      await saveOrStop();
+    } catch {
+      // saveFailed is set: every request now gets the error.
+    }
+  }
+
+  return { handle, tick };
 }
 
 function jsonObject(body: string | undefined): Record<string, unknown> {

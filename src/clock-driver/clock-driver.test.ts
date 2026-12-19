@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDesk, scriptedBookOrders } from "../desk/desk.js";
+import { createDesk, restoreDesk, scriptedBookOrders } from "../desk/desk.js";
 import { createClockDriver } from "./clock-driver.js";
 
 const open = Date.parse("2026-12-16T14:30:00Z");
@@ -39,6 +39,19 @@ describe("the clock driver at 1×", () => {
     driver.tick();
     driver.tick();
     expect(desk.view().marketClock).toBe(open + 1_000);
+  });
+
+  it("on a restored desk, starts from the saved Market Clock however much real time passed while Order Desk was stopped", () => {
+    const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
+    desk.advance(open + 5_000);
+    const restored = restoreDesk(desk.toSaved(), { bookOrders: scriptedBookOrders([]) });
+    let realTime = 10 * 24 * 3_600_000; // ten days later
+    const driver = createClockDriver({ now: () => realTime, desk: restored });
+    driver.tick();
+    expect(restored.view().marketClock).toBe(open + 5_000);
+    realTime += 1_000;
+    driver.tick();
+    expect(restored.view().marketClock).toBe(open + 6_000);
   });
 
   it("keeps ticking at 1× outside Market Hours", () => {

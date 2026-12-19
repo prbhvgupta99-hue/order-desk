@@ -18,7 +18,8 @@ function setup(bookOrders: ScriptedBookOrder[] = []) {
   const save = () => {
     saves.push(desk.view().cash);
   };
-  return { desk, handle: createHandler({ desk, driver, save }), saves };
+  const { handle, tick } = createHandler({ desk, driver, save });
+  return { desk, handle, tick, saves };
 }
 
 describe("GET /api/snapshot", () => {
@@ -65,7 +66,7 @@ describe("POST /api/deposits", () => {
         savedCash.push(desk.view().cash);
         finishSave = resolve;
       });
-    const handle = createHandler({ desk, driver, save });
+    const { handle } = createHandler({ desk, driver, save });
     let replied = false;
     const reply = handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) }).then(
       (response) => ((replied = true), response),
@@ -112,7 +113,7 @@ describe("POST /api/clock", () => {
     const desk = createDesk({ startAt, bookOrders: scriptedBookOrders([]) });
     const driver = createClockDriver({ now: () => realTime, desk });
     let saves = 0;
-    const handle = createHandler({ desk, driver, save: () => void saves++ });
+    const { handle } = createHandler({ desk, driver, save: () => void saves++ });
     const post = (body: unknown) => handle({ method: "POST", path: "/api/clock", body: JSON.stringify(body) });
     return { desk, post, pass: (ms: number) => (realTime += ms), saves: () => saves };
   }
@@ -304,17 +305,66 @@ describe("POST /api/orders/:id/cancel", () => {
   });
 });
 
+describe("the clock tick", () => {
+  it("advances the desk to now and saves", async () => {
+    const { desk, tick, saves } = setup();
+    await tick();
+    expect(desk.view().marketClock).toBe(open + 60_000);
+    expect(saves).toHaveLength(1);
+  });
+});
+
 describe("a failed save", () => {
-  it("replies 500 with a message that the desk could not be saved and Order Desk has stopped", async () => {
+  const stopped = { status: 503, body: { error: expect.stringMatching(/could not save.*stopped.*ENOSPC/s) } };
+  function failingSetup() {
     const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
-    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
+    const driver: ClockDriver = { tick: () => desk.advance(desk.view().marketClock + 60_000), speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     const save = () => {
       throw new Error("ENOSPC: no space left on device");
     };
-    const handle = createHandler({ desk, driver, save });
+    return { desk, ...createHandler({ desk, driver, save }) };
+  }
+
+  it("replies 503 with a message that the desk could not be saved and Order Desk has stopped", async () => {
+    const { handle } = failingSetup();
     const response = await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
-    expect(response.status).toBe(500);
-    expect(response.body).toEqual({ error: expect.stringMatching(/could not save.*stopped.*ENOSPC/s) });
+    expect(response).toEqual(stopped);
+  });
+
+  it("after a failed save, every request gets the same error and nothing changes, so the page sees why", async () => {
+    const { handle, desk } = failingSetup();
+    await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
+    const clock = desk.view().marketClock;
+    expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual(stopped);
+    expect(await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) })).toEqual(stopped);
+    expect(desk.view()).toMatchObject({ marketClock: clock, cash: 100 });
+  });
+
+  it("in a clock tick gives the page the error on its next request, and the clock stops", async () => {
+    const { handle, tick, desk } = failingSetup();
+    await tick();
+    const clock = desk.view().marketClock;
+    expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual(stopped);
+    await tick();
+    expect(desk.view().marketClock).toBe(clock);
+  });
+
+  it("calls onSaveFailed once, with the error, so the entry point can stop Order Desk", async () => {
+    const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
+    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
+    const failures: string[] = [];
+    const { tick, handle } = createHandler({
+      desk,
+      driver,
+      save: () => {
+        throw new Error("ENOSPC");
+      },
+      onSaveFailed: (error) => void failures.push(error.message),
+    });
+    await tick();
+    await tick();
+    await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
+    expect(failures).toEqual([expect.stringMatching(/could not save.*ENOSPC/s)]);
   });
 });
 

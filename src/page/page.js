@@ -153,13 +153,23 @@ function showError(id, message) {
   el(id).hidden = !message;
 }
 
+// Set when Order Desk replies 503: a save failed and it is stopping. The page keeps the message and stops polling.
+let stoppedMessage = null;
+let poller;
+
 async function api(method, path, body) {
+  if (stoppedMessage) throw new Error(stoppedMessage);
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json();
+  if (response.status === 503) {
+    stoppedMessage = data.error || "Order Desk has stopped.";
+    clearInterval(poller);
+    showError("error", stoppedMessage);
+  }
   if (!response.ok) throw new Error(data.error || "Order Desk replied " + response.status + ".");
   return data;
 }
@@ -169,7 +179,7 @@ async function poll() {
     render(await api("GET", "/api/snapshot"));
     showError("error", "");
   } catch {
-    showError("error", "Can't reach Order Desk. Is it still running?");
+    showError("error", stoppedMessage ?? "Can't reach Order Desk. Is it still running?");
   }
 }
 
@@ -270,4 +280,4 @@ el("symbol-orders").addEventListener("click", cancelOrder);
 el("all-orders-list").addEventListener("click", cancelOrder);
 
 poll();
-setInterval(poll, 1000);
+poller = setInterval(poll, 1000);
