@@ -1,10 +1,10 @@
 import type { Desk } from "../desk/desk.js";
 import { nextOpen } from "../market-hours/market-hours.js";
 
-/** How many Market Clock milliseconds pass per real millisecond. 0 is paused. */
-export type Speed = 0 | 1 | 10 | 60 | 600;
+/** The speeds the Trader can pick: how many Market Clock milliseconds pass per real millisecond. 0 is paused. */
+export const SPEEDS = [0, 1, 10, 60, 600] as const;
 
-export const SPEEDS: readonly Speed[] = [0, 1, 10, 60, 600];
+export type Speed = (typeof SPEEDS)[number];
 
 export type ClockDriver = {
   /** Advances the desk to the Market Clock time that real elapsed time × speed has reached. Paused gives no target. */

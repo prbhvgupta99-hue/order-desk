@@ -1,5 +1,5 @@
 import { SPEEDS, type ClockDriver, type Speed } from "../clock-driver/clock-driver.js";
-import type { Desk, DeskView } from "../desk/desk.js";
+import { depositRefusal, type Desk, type DeskView } from "../desk/desk.js";
 import type { Order } from "../rules/judge-order.js";
 
 export type HttpRequest = { method: string; path: string; body?: string };
@@ -49,14 +49,14 @@ export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptio
     }
   }
 
-  /** Runs a Trader action at now, saves, and replies with the new snapshot. */
-  async function traderAction(action: () => void): Promise<HttpResponse> {
-    await act(action);
+  /** Runs a Trader action at now and saves (see runAndSave), then replies with the new snapshot. */
+  async function runAndReplyWithSnapshot(action: () => void): Promise<HttpResponse> {
+    await runAndSave(action);
     return { status: 200, body: snapshot() };
   }
 
-  /** Advances the desk to now, runs the action (its errors become a 400), then saves. */
-  async function act<T>(action: () => T): Promise<T> {
+  /** Advances the desk to now, runs the Trader action (its errors become a 400), then saves. */
+  async function runAndSave<T>(action: () => T): Promise<T> {
     driver.tick();
     let result: T;
     try {
@@ -73,22 +73,22 @@ export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptio
     "GET /api/snapshot": async () => ({ status: 200, body: snapshot() }),
     "POST /api/deposits": async (request) => {
       const { cents } = jsonObject(request.body);
-      return traderAction(() => desk.deposit(centsField(cents)));
+      return runAndReplyWithSnapshot(() => desk.deposit(centsField(cents)));
     },
     "POST /api/orders": async (request) => {
       const order = orderFields(jsonObject(request.body));
-      const record = await act(() => desk.submitOrder(order));
+      const record = await runAndSave(() => desk.submitOrder(order));
       return { status: 200, body: { order: record, snapshot: snapshot() } };
     },
     "POST /api/clock": async (request) => {
       const control = clockControl(jsonObject(request.body));
-      return traderAction(() => (control === "jump" ? driver.jumpToNextOpen() : driver.setSpeed(control)));
+      return runAndReplyWithSnapshot(() => (control === "jump" ? driver.jumpToNextOpen() : driver.setSpeed(control)));
     },
   };
 
   /** POST /api/orders/:id/cancel, where :id is an Order id. */
   async function cancelRoute(orderId: number): Promise<HttpResponse> {
-    const record = await act(() => desk.cancel(orderId));
+    const record = await runAndSave(() => desk.cancel(orderId));
     return { status: 200, body: { order: record, snapshot: snapshot() } };
   }
 
@@ -133,8 +133,7 @@ function jsonObject(body: string | undefined): Record<string, unknown> {
 /** Numbers go on to the desk, which owns the Deposit rule; anything else is refused in the same words. */
 function centsField(cents: unknown): number {
   if (typeof cents === "number") return cents;
-  const shown = cents === undefined ? "missing" : `${JSON.stringify(cents)} cents`;
-  throw new BadRequest(`A Deposit must be a whole number of cents above 0, but it was ${shown}.`);
+  throw new BadRequest(depositRefusal(cents === undefined ? "missing" : `${JSON.stringify(cents)} cents`));
 }
 
 /**
@@ -166,7 +165,13 @@ function clockControl({ speed, jump }: Record<string, unknown>): Speed | "jump" 
   if (jump === true) return "jump";
   const known = SPEEDS.find((s) => s === speed);
   if (known === undefined) {
-    throw new BadRequest(`The speed must be 0 (paused), 1, 10, 60 or 600, but it was ${JSON.stringify(speed)}.`);
+    throw new BadRequest(`The speed must be ${SPEED_CHOICES}, but it was ${JSON.stringify(speed)}.`);
   }
   return known;
 }
+
+/** The speeds in words, for example "0 (paused), 1, 10, 60 or 600". */
+const SPEED_CHOICES = (() => {
+  const words = SPEEDS.map((s) => (s === 0 ? "0 (paused)" : String(s)));
+  return `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
+})();
