@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMarketHours, nextOpen, openTimeBetween } from "./market-hours.js";
+import { afterOpenTime, isMarketHours, nextOpen, openTimeBetween } from "./market-hours.js";
 
 const at = (iso: string) => Date.parse(iso);
 
@@ -110,5 +110,38 @@ describe("openTimeBetween", () => {
   it("is 0 for an empty or backwards span", () => {
     expect(openTimeBetween(at("2026-12-16T15:00:00Z"), at("2026-12-16T15:00:00Z"))).toBe(0);
     expect(openTimeBetween(at("2026-12-16T16:00:00Z"), at("2026-12-16T15:00:00Z"))).toBe(0);
+  });
+});
+
+describe("afterOpenTime", () => {
+  const open = at("2026-12-16T14:30:00Z"); // Wednesday 09:30
+  const MINUTE = 60_000;
+
+  it("counts forward inside the same session", () => {
+    expect(afterOpenTime(open, 90 * MINUTE)).toBe(at("2026-12-16T16:00:00Z"));
+  });
+  it("with nothing to count, stays at a time inside Market Hours", () => {
+    expect(afterOpenTime(at("2026-12-16T15:00:00Z"), 0)).toBe(at("2026-12-16T15:00:00Z"));
+  });
+  it("from closed time, starts counting at the next open", () => {
+    expect(afterOpenTime(at("2026-12-19T15:00:00Z"), 0)).toBe(at("2026-12-21T14:30:00Z")); // Saturday → Monday 09:30
+    expect(afterOpenTime(at("2026-12-16T21:00:00Z"), MINUTE)).toBe(at("2026-12-17T14:31:00Z"));
+  });
+  it("a count that ends exactly at the close lands on the next open", () => {
+    expect(afterOpenTime(open, 390 * MINUTE)).toBe(at("2026-12-17T14:30:00Z"));
+    expect(afterOpenTime(open, 390 * MINUTE - 1)).toBe(at("2026-12-16T20:59:59.999Z"));
+  });
+  it("skips nights and weekends", () => {
+    // Friday 15:50 plus 20 minutes of Market Hours is Monday 09:40.
+    expect(afterOpenTime(at("2026-12-18T20:50:00Z"), 20 * MINUTE)).toBe(at("2026-12-21T14:40:00Z"));
+  });
+  it("is the inverse of openTimeBetween", () => {
+    const from = at("2026-12-16T18:12:34Z");
+    const to = afterOpenTime(from, 1000 * MINUTE + 17);
+    expect(openTimeBetween(from, to)).toBe(1000 * MINUTE + 17);
+  });
+  it("keeps the session at 6.5 hours across the daylight saving change", () => {
+    // Friday 2026-03-06 15:00 EST plus 90 minutes is Monday 2026-03-09 10:00 EDT (14:00Z).
+    expect(afterOpenTime(at("2026-03-06T20:00:00Z"), 90 * MINUTE)).toBe(at("2026-03-09T14:00:00Z"));
   });
 });

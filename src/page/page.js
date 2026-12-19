@@ -48,6 +48,11 @@ const orderText = (order) =>
   (order.orderType === "limit" ? "@ " + money(order.limitPrice) : "at market");
 const fillsText = (order) =>
   order.verdict === "Approved" ? order.fills.map((f) => f.quantity + "@" + money(f.price)).join(", ") : "";
+// Filled and Remaining Quantity; a Blocked Order has neither.
+const quantities = (order) =>
+  order.verdict === "Approved"
+    ? { filled: order.filledQuantity, remaining: order.remainingQuantity, text: order.filledQuantity + " filled, " + order.remainingQuantity + " remaining" }
+    : { filled: "", remaining: "", text: "" };
 const violationsList = (order) =>
   order.verdict === "Blocked" ? '<ul class="violations bad small">' + order.violations.map((v) => "<li>" + esc(v.reason) + "</li>").join("") + "</ul>" : "";
 
@@ -55,7 +60,7 @@ function renderVerdict(order) {
   el("verdict").innerHTML = !order ? "" :
     "<p>" + pill(order.verdict) + " #" + order.id + " " + orderText(order) + "</p>" +
     (order.verdict === "Blocked" ? violationsList(order) : "<p>→ " + pill(order.status) +
-      (order.fills.length ? ' <span class="small">' + fillsText(order) + "</span>" : "") + "</p>");
+      ' <span class="small">' + quantities(order).text + (order.fills.length ? " · " + fillsText(order) : "") + "</span></p>");
 }
 
 // The All Orders list is a <details> that is never re-rendered, only its contents, so it stays open across refreshes.
@@ -65,15 +70,15 @@ function renderOrders(snapshot) {
   el("symbol-orders").innerHTML =
     "<h3>" + esc(selected) + ": holding " + (holding ? holding.quantity + " (" + money(holding.value) + ")" : "0") + "</h3>" +
     (mine.length === 0 ? '<p class="muted">No Orders in ' + esc(selected) + " yet.</p>" :
-      '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Order</th><th>Verdict / Status</th><th>Fills</th></tr></thead><tbody>' +
+      '<table class="orders"><thead><tr><th>#</th><th>Time</th><th>Order</th><th>Verdict / Status</th><th>Filled</th><th>Remaining</th><th>Fills</th></tr></thead><tbody>' +
       mine.map((o) =>
         "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" +
-        pill(statusOf(o)) + violationsList(o) + "</td><td class=\"small\">" + fillsText(o) + "</td></tr>").join("") +
+        pill(statusOf(o)) + violationsList(o) + "</td><td>" + quantities(o).filled + "</td><td>" + quantities(o).remaining + "</td><td class=\"small\">" + fillsText(o) + "</td></tr>").join("") +
       "</tbody></table>");
   el("all-orders").querySelector("summary").textContent = "All Orders (" + snapshot.orders.length + ")";
   el("all-orders-list").innerHTML = snapshot.orders.length === 0 ? '<p class="muted">No Orders yet.</p>' :
     '<table class="orders"><tbody>' +
-    snapshot.orders.map((o) => "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" + pill(statusOf(o)) + "</td></tr>").join("") +
+    snapshot.orders.map((o) => "<tr><td>" + o.id + "</td><td>" + timeFormat.format(o.submittedAt) + "</td><td>" + orderText(o) + "</td><td>" + pill(statusOf(o)) + "</td><td class=\"small\">" + quantities(o).text + "</td></tr>").join("") +
     "</tbody></table>";
 }
 
@@ -82,7 +87,7 @@ function renderBook(symbols) {
   if (!s) return;
   // Asks above (highest on top), then the Last Price, then bids (best on top).
   const row = (side, level) =>
-    '<tr class="' + (side === "Ask" ? "bad" : "ok") + '"><td>' + side + "</td><td>" + money(level.price) + "</td><td>" + level.quantity + "</td></tr>";
+    '<tr class="' + (side === "Ask" ? "bad" : "ok") + '"><td>' + side + '</td><td><button type="button" class="price" data-price="' + level.price + '" title="Use as Limit Price">' + money(level.price) + "</button></td><td>" + level.quantity + "</td></tr>";
   el("book").innerHTML =
     "<h3>" + esc(s.symbol) + " Order Book <span class=\"muted small\">" + esc(s.name) + "</span></h3>" +
     '<table class="ladder"><thead><tr><th>Side</th><th>Price</th><th>Qty</th></tr></thead><tbody>' +
@@ -92,6 +97,16 @@ function renderBook(symbols) {
     "</tbody></table>" +
     '<p class="small">Best Bid <b>' + orNone(s.bestBid) + "</b> · Best Ask <b>" + orNone(s.bestAsk) + "</b></p>";
 }
+
+// Clicking a price in the book puts it into the Order form as the Limit Price.
+el("book").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-price]");
+  if (!button) return;
+  orderForm.orderType.value = "limit";
+  showLimitPriceBox();
+  orderForm.limitPrice.value = (Number(button.dataset.price) / 100).toFixed(2);
+  orderForm.quantity.focus();
+});
 
 el("tabs").addEventListener("click", (event) => {
   const tab = event.target.closest("[data-symbol]");

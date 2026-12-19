@@ -36,3 +36,4 @@ button.sell{background:#b3261e;color:#fff;border:0;padding:6px 12px;border-radiu
 #clock-controls [hidden]{display:none}
 #speed-buttons button{min-width:44px}
 #speed-buttons button.current{font-weight:700;text-decoration:underline}
+.ladder button.price{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline dotted}

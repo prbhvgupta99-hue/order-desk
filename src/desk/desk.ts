@@ -1,7 +1,7 @@
-import { isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
+import { afterOpenTime, isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
 import { judgeOrder, type Order, type Side, type Snapshot, type Violation } from "../rules/judge-order.js";
 import { restingPrice, type BookOrder } from "./book-order-generator.js";
-import { bestAsk, bestBid, createOrderBook, levels, rest, removeLeft, take, type OrderBook, type PriceLevel } from "./order-book.js";
+import { bestAsk, bestBid, createOrderBook, levels, rest, removeLeft, take, type OrderBook, type PriceLevel, type Trade } from "./order-book.js";
 import { SYMBOLS } from "./symbols.js";
 
 export { SYMBOLS } from "./symbols.js";
@@ -127,13 +127,16 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
     return book;
   };
 
+  const ledger: LedgerEntry[] = [];
+  const orders: OrderRecord[] = [];
+
   function arrive(order: ScriptedBookOrder) {
     const book = bookOf(order.symbol);
     // Departures at the same moment come before the arrival.
     removeLeft(book, order.at);
     // A marketable Book Order never waits: whatever it can't fill is dropped.
     if (order.type === "marketable") {
-      take(book, order.side, order.quantity);
+      recordTrades(take(book, order.side, order.quantity), null, arrivalTime(order.at));
       return;
     }
     const price = "price" in order ? uncrossed(order.side, order.price, book) : restingPrice(order, { lastPrice: book.lastPrice, bestBid: bestBid(book), bestAsk: bestAsk(book) });
@@ -146,6 +149,9 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
    * falls exactly at the close happens at the next open; that is why a closed target reads to just before.
    */
   let readTo = 0;
+  /** The Market Clock time and open time before the latest advance, to time Book Order arrivals from. */
+  let from = { marketClock, openTime };
+  const arrivalTime = (at: number) => afterOpenTime(from.marketClock, at - from.openTime);
   function catchUp() {
     const target = isMarketHours(marketClock) ? openTime : openTime - 1;
     if (target <= readTo) return;
@@ -157,16 +163,13 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
   // The book at the first open: Book Orders at open time 0.
   for (const order of bookOrders.readUntil(0)) arrive(order);
 
-  const ledger: LedgerEntry[] = [];
-  const orders: OrderRecord[] = [];
 
   /** What the Rules see at Submitted At. */
   function snapshot(): Snapshot {
     return {
       lastPrices: new Map([...books].map(([symbol, book]) => [symbol, book.lastPrice])),
-      buyingPower: cash(),
-      // No holds yet: every share owned can be sold.
-      availableQuantity: holdings(),
+      buyingPower: cash() - heldForWaitingBuys(),
+      availableQuantity: availableQuantity(),
       holdings: holdings(),
       asks: new Map([...books].map(([symbol, book]) => [symbol, book.asks.map(({ price, quantity }) => ({ price, quantity }))])),
       marketOpen: isMarketHours(marketClock),
@@ -178,6 +181,20 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
       if (e.kind === "deposit") return sum + e.cents;
       return sum + (e.side === "sell" ? 1 : -1) * e.quantity * e.price;
     }, 0);
+  /** The Trader's Orders still waiting in a book. */
+  const waitingOrders = () =>
+    orders.filter((o): o is ApprovedRecord => o.verdict === "Approved" && (o.status === "Open" || o.status === "Partially Filled"));
+  /** Each waiting buy holds back Remaining Quantity × Limit Price from Buying Power. */
+  const heldForWaitingBuys = () =>
+    waitingOrders().reduce((sum, o) => (o.side === "buy" ? sum + o.remainingQuantity * (o.limitPrice ?? 0) : sum), 0);
+  /** Each Holding minus the Remaining Quantity of its waiting sells. */
+  function availableQuantity(): Map<string, number> {
+    const available = holdings();
+    for (const o of waitingOrders()) {
+      if (o.side === "sell") available.set(o.symbol, (available.get(o.symbol) ?? 0) - o.remainingQuantity);
+    }
+    return available;
+  }
   /** Holdings above 0, in Symbol order. */
   function holdings(): Map<string, number> {
     const owned = new Map<string, number>();
@@ -188,17 +205,44 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
   }
 
   /** A Fill is recorded on its Order and written to the Ledger together, so they always agree. */
-  function recordFill(order: ApprovedRecord, quantity: number, price: number) {
-    order.fills.push({ at: marketClock, quantity, price });
+  function recordFill(order: ApprovedRecord, quantity: number, price: number, at = marketClock) {
+    order.fills.push({ at, quantity, price });
     order.filledQuantity += quantity;
     order.remainingQuantity -= quantity;
-    ledger.push({ kind: "fill", at: marketClock, orderId: order.id, symbol: order.symbol, side: order.side, quantity, price });
+    order.status = order.remainingQuantity === 0 ? "Filled" : "Partially Filled";
+    ledger.push({ kind: "fill", at, orderId: order.id, symbol: order.symbol, side: order.side, quantity, price });
+  }
+
+  /**
+   * Records each trade as a Fill on the Trader's Orders on either side of it: the waiting side (when it is
+   * the Trader's) and the taking side (when `taker` is the Trader's Order, not a Book Order).
+   */
+  function recordTrades(trades: readonly Trade[], taker: ApprovedRecord | null, at = marketClock) {
+    for (const trade of trades) {
+      if (trade.orderId !== undefined) recordFill(waitingOrder(trade.orderId), trade.quantity, trade.price, at);
+      if (taker) recordFill(taker, trade.quantity, trade.price, at);
+    }
+  }
+
+  /** One of the Trader's Orders waiting in a book. */
+  function waitingOrder(orderId: number): ApprovedRecord {
+    const order = orders[orderId - 1];
+    if (order?.verdict !== "Approved") throw new Error(`Order ${orderId} is waiting in a book, but it is not an Approved Order.`);
+    return order;
   }
 
   /** A Market Order fills at once, walking the book; whatever it can't fill Expires at once. */
   function fillMarketOrder(order: ApprovedRecord) {
-    for (const trade of take(bookOf(order.symbol), order.side, order.quantity)) recordFill(order, trade.quantity, trade.price);
+    recordTrades(take(bookOf(order.symbol), order.side, order.quantity), order);
     order.status = order.remainingQuantity === 0 ? "Filled" : "Expired";
+  }
+  /** A Limit Order fills at once as far as it crosses the book; the rest waits at its Limit Price. */
+  function placeLimitOrder(order: ApprovedRecord, limitPrice: number) {
+    const book = bookOf(order.symbol);
+    recordTrades(take(book, order.side, order.quantity, limitPrice), order);
+    if (order.remainingQuantity > 0) {
+      rest(book, order.side, { price: limitPrice, quantity: order.remainingQuantity, leavesAt: Infinity, orderId: order.id });
+    }
   }
   return {
     advance(toMarketTime) {
@@ -207,6 +251,7 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
           `The Market Clock only moves forward: it is at ${new Date(marketClock).toISOString()}, so it can't go to ${new Date(toMarketTime).toISOString()}.`,
         );
       }
+      from = { marketClock, openTime };
       openTime += openTimeBetween(marketClock, toMarketTime);
       marketClock = toMarketTime;
       catchUp();
@@ -235,18 +280,21 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
           : { verdict: "Approved" as const, status: "Open" as const, filledQuantity: 0, remainingQuantity: order.quantity, fills: [] }),
       };
       orders.push(record);
-      if (record.verdict === "Approved" && record.orderType === "market") fillMarketOrder(record);
+      if (record.verdict === "Approved") {
+        if (order.orderType === "market") fillMarketOrder(record);
+        else placeLimitOrder(record, order.limitPrice);
+      }
       return copyOrder(record);
     },
     view() {
-      const heldForWaitingBuys = 0;
+      const held = heldForWaitingBuys();
       const holdingsView = [...holdings()].map(([symbol, quantity]) => ({ symbol, quantity, value: quantity * bookOf(symbol).lastPrice }));
       return {
         marketClock,
         marketOpen: isMarketHours(marketClock),
         cash: cash(),
-        heldForWaitingBuys,
-        buyingPower: cash() - heldForWaitingBuys,
+        heldForWaitingBuys: held,
+        buyingPower: cash() - held,
         holdings: holdingsView,
         holdingsTotal: holdingsView.reduce((sum, h) => sum + h.value, 0),
         symbols: SYMBOLS.map(({ symbol, name }) => {

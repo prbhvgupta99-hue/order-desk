@@ -75,6 +75,22 @@ export function openTimeBetween(from: number, to: number): number {
   return total;
 }
 
+/**
+ * The Market Clock time when `openMs` of Market Hours have passed since `from` (the inverse of
+ * openTimeBetween). It is always inside Market Hours: a count that ends exactly at a close lands on the
+ * next open, the first moment with that much open time behind it. The desk uses it to time Fills from Book Orders.
+ */
+export function afterOpenTime(from: number, openMs: number): number {
+  let time = isMarketHours(from) ? from : nextOpen(from);
+  let left = openMs;
+  for (;;) {
+    const close = nextOpen(time - SESSION_MS) + SESSION_MS;
+    if (left < close - time) return time + left;
+    left -= close - time;
+    time = nextOpen(close);
+  }
+}
+
 /** 09:30:00 America/New_York on a calendar date (day may run past the month's end). */
 function openOn(year: number, month: number, day: number): number {
   // The same wall-clock reading as if New York were UTC, then corrected by New York's offset.
