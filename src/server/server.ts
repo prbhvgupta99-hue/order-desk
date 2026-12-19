@@ -10,11 +10,17 @@ export type ServerOptions = {
   port: number;
   /** Real time in milliseconds, for the clock driver. */
   now: () => number;
-  /** Market Clock time the desk starts at. */
-  startAt: number;
-  /** Book Orders for the desk: the seeded generator from the entry point; none if left out. */
-  bookOrders?: BookOrderSource;
-};
+  /** Saves the desk; every change is saved before its reply. Nothing is saved if left out. */
+  save?: () => void | Promise<void>;
+} & (
+  | {
+      /** Market Clock time a new desk starts at. */
+      startAt: number;
+      /** Book Orders for the new desk; none if left out. */
+      bookOrders?: BookOrderSource;
+    }
+  | { /** A desk made (or restored) by the entry point. */ desk: Desk }
+);
 
 export type RunningServer = { url: string; desk: Desk; driver: ClockDriver; close(): Promise<void> };
 
@@ -29,11 +35,11 @@ const pageFiles: Record<string, { file: string; type: string }> = {
 const pageDir = new URL("../page/", import.meta.url);
 
 /** Wires the desk, the clock driver and the HTTP layer into node:http, listening only on 127.0.0.1. */
-export async function startServer({ port, now, startAt, bookOrders = scriptedBookOrders([]) }: ServerOptions): Promise<RunningServer> {
-  const desk = createDesk({ startAt, bookOrders });
+export async function startServer(options: ServerOptions): Promise<RunningServer> {
+  const { port, now, save = () => {} } = options;
+  const desk = "desk" in options ? options.desk : createDesk({ startAt: options.startAt, bookOrders: options.bookOrders ?? scriptedBookOrders([]) });
   const driver = createClockDriver({ now, desk });
-  // Saving arrives with the save file store (ADR 0007).
-  const handle = createHandler({ desk, driver, save: () => {} });
+  const handle = createHandler({ desk, driver, save });
 
   const server = createServer((request, response) => {
     serve(request, response).catch((error: unknown) => {

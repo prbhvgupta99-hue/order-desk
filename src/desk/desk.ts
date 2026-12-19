@@ -1,7 +1,7 @@
 import { afterOpenTime, closeOf, isMarketHours, openTimeBetween } from "../market-hours/market-hours.js";
 import { judgeOrder, type Order, type Side, type Snapshot, type Violation } from "../rules/judge-order.js";
 import { restingPrice, type BookOrder } from "./book-order-generator.js";
-import { bestAsk, bestBid, createOrderBook, levels, removeOrder, rest, removeLeft, take, type OrderBook, type PriceLevel, type Trade } from "./order-book.js";
+import { bestAsk, bestBid, createOrderBook, levels, removeOrder, rest, removeLeft, take, type OrderBook, type PriceLevel, type Resting, type Trade } from "./order-book.js";
 import { SYMBOLS } from "./symbols.js";
 
 export { SYMBOLS } from "./symbols.js";
@@ -30,6 +30,8 @@ export type ScriptedBookOrder = BookOrder | PricedBookOrder;
 export type BookOrderSource = {
   /** Every Book Order after the last read, up to and including `openTime`, in arrival order. */
   readUntil(openTime: number): readonly ScriptedBookOrder[];
+  /** The source's own state as plain JSON-safe data, saved inside the desk's snapshot. */
+  toSaved(): unknown;
 };
 
 /** A Book Order source that hands out a fixed list (sorted by arrival, ties kept in list order). */
@@ -41,6 +43,7 @@ export function scriptedBookOrders(list: readonly ScriptedBookOrder[]): BookOrde
       while (n < queue.length && queue[n]!.at <= openTime) n++;
       return queue.splice(0, n);
     },
+    toSaved: () => structuredClone(queue),
   };
 }
 
@@ -111,10 +114,38 @@ export type Desk = {
    */
   cancel(orderId: number): OrderRecord;
   view(): DeskView;
+  /** Plain, JSON-safe facts only (ADR 0007); everything worked out from them is worked out again on restore. */
+  toSaved(): SavedDesk;
+};
+
+/** Bumped whenever SavedDesk changes shape. A snapshot of another version is refused (no migrations). */
+export const DESK_SAVE_VERSION = 1;
+
+/** Something waiting in a saved book, in book order: a Book Order with what is left of its lifetime, or a Trader's Order. */
+export type SavedResting =
+  | { price: number; quantity: number; remainingLifetime: number }
+  | { price: number; quantity: number; orderId: number };
+
+/** The desk's whole state as facts (ADR 0007): no Cash, Holdings, Buying Power, Available Quantity, Best Bid or Best Ask. */
+export type SavedDesk = {
+  version: number;
+  marketClock: number;
+  /** Open time at marketClock, and how far Book Orders have been read (open time). */
+  openTime: number;
+  readTo: number;
+  /** The Market Clock and open time before the latest advance, that Book Order arrivals are timed from. */
+  from: { marketClock: number; openTime: number };
+  /** The Book Order source's own state (for the generator: the seed, random state and each Symbol's Crowd Mood). */
+  bookOrders: unknown;
+  /** One per Symbol, in Symbol order, best first on each side. */
+  books: { symbol: string; lastPrice: number; bids: SavedResting[]; asks: SavedResting[] }[];
+  /** Order History, oldest first. */
+  orders: OrderRecord[];
+  ledger: LedgerEntry[];
 };
 
 /** One line in the Ledger: a Deposit or a Fill of one of the Trader's Orders. */
-type LedgerEntry =
+export type LedgerEntry =
   | { kind: "deposit"; at: number; cents: number }
   | { kind: "fill"; at: number; orderId: number; symbol: string; side: Side; quantity: number; price: number };
 
@@ -122,18 +153,73 @@ type LedgerEntry =
 type ApprovedRecord = Extract<OrderRecord, { verdict: "Approved" }>;
 
 export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
-  let marketClock = startAt;
-  /** Open time at marketClock: milliseconds of Market Hours since startAt. */
-  let openTime = 0;
-  const books = new Map<string, OrderBook>(SYMBOLS.map((s) => [s.symbol, createOrderBook(s.startPrice)]));
+  const desk = buildDesk(
+    {
+      marketClock: startAt,
+      openTime: 0,
+      readTo: 0,
+      from: { marketClock: startAt, openTime: 0 },
+      books: new Map(SYMBOLS.map((s) => [s.symbol, createOrderBook(s.startPrice)])),
+      orders: [],
+      ledger: [],
+    },
+    bookOrders,
+  );
+  // The book at the first open: Book Orders at open time 0.
+  desk.readFirstOpen();
+  return desk.desk;
+}
+
+/**
+ * Rebuilds a desk from its saved facts. `bookOrders` must be the source restored from `saved.bookOrders`.
+ * Throws for a snapshot of another version.
+ */
+export function restoreDesk(saved: SavedDesk, { bookOrders }: { bookOrders: BookOrderSource }): Desk {
+  if (saved.version !== DESK_SAVE_VERSION) {
+    throw new Error(`This snapshot is version ${saved.version}, but Order Desk reads only version ${DESK_SAVE_VERSION}.`);
+  }
+  const restoreSide = (list: readonly SavedResting[]): Resting[] =>
+    list.map((e) =>
+      "orderId" in e
+        ? { price: e.price, quantity: e.quantity, leavesAt: Infinity, orderId: e.orderId }
+        : { price: e.price, quantity: e.quantity, leavesAt: saved.openTime + e.remainingLifetime },
+    );
+  const books = new Map<string, OrderBook>(
+    saved.books.map((b) => [b.symbol, { lastPrice: b.lastPrice, bids: restoreSide(b.bids), asks: restoreSide(b.asks) }]),
+  );
+  return buildDesk(
+    {
+      marketClock: saved.marketClock,
+      openTime: saved.openTime,
+      readTo: saved.readTo,
+      from: { ...saved.from },
+      books,
+      orders: structuredClone(saved.orders),
+      ledger: structuredClone(saved.ledger),
+    },
+    bookOrders,
+  ).desk;
+}
+
+/** Everything the desk holds; the rest is worked out from it. */
+type DeskState = {
+  marketClock: number;
+  openTime: number;
+  readTo: number;
+  from: { marketClock: number; openTime: number };
+  books: Map<string, OrderBook>;
+  orders: OrderRecord[];
+  ledger: LedgerEntry[];
+};
+
+function buildDesk(state: DeskState, bookOrders: BookOrderSource): { desk: Desk; readFirstOpen(): void } {
+  let { marketClock, openTime, readTo, from } = state;
+  const { books, orders, ledger } = state;
   const bookOf = (symbol: string) => {
     const book = books.get(symbol);
     if (!book) throw new Error(`A Book Order came for ${symbol}, which is not a known Symbol.`);
     return book;
   };
-
-  const ledger: LedgerEntry[] = [];
-  const orders: OrderRecord[] = [];
 
   function arrive(order: ScriptedBookOrder) {
     const book = bookOf(order.symbol);
@@ -153,9 +239,6 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
    * happens at the first moment of Market Hours with that much open time behind it, so one that
    * falls exactly at the close happens at the next open; that is why a closed target reads to just before.
    */
-  let readTo = 0;
-  /** The Market Clock time and open time before the latest advance, to time Book Order arrivals from. */
-  let from = { marketClock, openTime };
   const arrivalTime = (at: number) => afterOpenTime(from.marketClock, at - from.openTime);
   function catchUp() {
     const target = isMarketHours(marketClock) ? openTime : openTime - 1;
@@ -164,9 +247,6 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
     for (const book of books.values()) removeLeft(book, target);
     readTo = target;
   }
-
-  // The book at the first open: Book Orders at open time 0.
-  for (const order of bookOrders.readUntil(0)) arrive(order);
 
 
   /** What the Rules see at Submitted At. */
@@ -268,7 +348,14 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
     return closes.length === 0 ? null : Math.min(...closes);
   }
 
-  return {
+  const savedSide = (list: readonly Resting[]): SavedResting[] =>
+    list.map((e) =>
+      e.orderId === undefined
+        ? { price: e.price, quantity: e.quantity, remainingLifetime: e.leavesAt - openTime }
+        : { price: e.price, quantity: e.quantity, orderId: e.orderId },
+    );
+
+  const desk: Desk = {
     advance(toMarketTime) {
       if (toMarketTime < marketClock) {
         throw new Error(
@@ -348,6 +435,27 @@ export function createDesk({ startAt, bookOrders }: DeskOptions): Desk {
         }),
         orders: orders.map(copyOrder).reverse(),
       };
+    },
+
+    toSaved() {
+      return {
+        version: DESK_SAVE_VERSION,
+        marketClock,
+        openTime,
+        readTo,
+        from: { ...from },
+        bookOrders: bookOrders.toSaved(),
+        books: [...books].map(([symbol, book]) => ({ symbol, lastPrice: book.lastPrice, bids: savedSide(book.bids), asks: savedSide(book.asks) })),
+        orders: orders.map(copyOrder),
+        ledger: ledger.map((e) => ({ ...e })),
+      };
+    },
+  };
+
+  return {
+    desk,
+    readFirstOpen() {
+      for (const order of bookOrders.readUntil(0)) arrive(order);
     },
   };
 }
