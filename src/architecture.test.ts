@@ -24,6 +24,11 @@ describe("architecture (ADRs)", () => {
     expect(files.filter((f) => /\.(c|m)?jsx?$/.test(f))).toEqual([]);
   });
 
+  it("only the server and the store import Node built-ins or packages; the domain is plain TypeScript (ADR 0004)", () => {
+    const outside = /from\s+["'](?![./])[^"']+["']/;
+    expect(code.filter((f) => !/^(server|store)\//.test(f) && outside.test(read(f)))).toEqual([]);
+  });
+
   it("the per-Symbol book has no tests of its own; tests go through the desk (ADR 0006)", () => {
     expect(existsSync(join(SRC, "desk/order-book.test.ts"))).toBe(false);
     expect(filesWith(/from\s+["'][^"']*order-book(\.js)?["']/, tests)).toEqual([]);
