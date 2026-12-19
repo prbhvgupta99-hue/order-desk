@@ -94,22 +94,12 @@ export function restoreBookOrderGenerator(saved: SavedBookOrderGenerator): BookO
 }
 
 /**
- * The resting price of a Book Order in whole cents: its distance behind the
- * Last Price as moved by the Crowd Mood, never crossing the opposite best
- * price, never below 1 cent.
+ * Where a resting Book Order wants to wait, in whole cents: its distance behind the Last Price,
+ * as moved by the Crowd Mood. The desk's book moves it back if it would cross the opposite best price.
  */
-export function restingPrice(
-  order: RestingBookOrder,
-  book: { lastPrice: number; bestBid: number | null; bestAsk: number | null },
-): number {
-  const shifted = book.lastPrice * (1 + order.moodShiftPct / 100);
-  let price =
-    order.side === "buy"
-      ? Math.round(shifted * (1 - order.distancePct / 100))
-      : Math.round(shifted * (1 + order.distancePct / 100));
-  if (order.side === "buy" && book.bestAsk !== null) price = Math.min(price, book.bestAsk - 1);
-  if (order.side === "sell" && book.bestBid !== null) price = Math.max(price, book.bestBid + 1);
-  return Math.max(1, price);
+export function targetPrice(order: RestingBookOrder, lastPrice: number): number {
+  const shifted = lastPrice * (1 + order.moodShiftPct / 100);
+  return Math.round(shifted * (1 + ((order.side === "buy" ? -1 : 1) * order.distancePct) / 100));
 }
 
 function generator(state: SavedBookOrderGenerator): BookOrderGenerator {
