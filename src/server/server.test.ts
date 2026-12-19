@@ -14,7 +14,8 @@ describe("the real server (smoke test)", () => {
 
     const snapshot = await fetch(`${server.url}/api/snapshot`);
     expect(snapshot.status).toBe(200);
-    expect(await snapshot.json()).toEqual({
+    const { symbols, ...rest } = (await snapshot.json()) as { symbols: { symbol: string }[] };
+    expect(rest).toEqual({
       marketClock: open,
       marketOpen: true,
       cash: 0,
@@ -22,6 +23,7 @@ describe("the real server (smoke test)", () => {
       buyingPower: 0,
       speed: 1,
     });
+    expect(symbols.map((s) => s.symbol)).toEqual(["AAPL", "MSFT", "NVDA", "KO", "F"]);
 
     const page = await fetch(server.url);
     expect(page.headers.get("content-type")).toMatch(/^text\/html/);

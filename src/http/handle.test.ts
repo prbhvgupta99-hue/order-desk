@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDesk } from "../desk/desk.js";
+import { createDesk, scriptedBookOrders } from "../desk/desk.js";
 import { createClockDriver, type ClockDriver } from "../clock-driver/clock-driver.js";
 import { createHandler } from "./handle.js";
 
@@ -7,7 +7,7 @@ const open = Date.parse("2026-12-16T14:30:00Z");
 
 /** A driver that, on each tick, moves the desk one minute on, as a real driver would after a minute of real time. */
 function setup() {
-  const desk = createDesk({ startAt: open, bookOrders: { kind: "none" } });
+  const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
   const driver: ClockDriver = {
     tick: () => desk.advance(desk.view().marketClock + 60_000),
     speed: () => 1,
@@ -26,7 +26,7 @@ describe("GET /api/snapshot", () => {
     const { handle } = setup();
     expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, speed: 1 },
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, symbols: expect.any(Array), speed: 1 },
     });
   });
 
@@ -49,13 +49,14 @@ describe("POST /api/deposits", () => {
         cash: 250_000,
         heldForWaitingBuys: 0,
         buyingPower: 250_000,
+        symbols: expect.any(Array),
         speed: 1,
       },
     });
   });
 
   it("saves the desk after the Deposit and before it replies", async () => {
-    const desk = createDesk({ startAt: open, bookOrders: { kind: "none" } });
+    const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
     const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     let finishSave = () => {};
     const savedCash: number[] = [];
@@ -108,7 +109,7 @@ describe("POST /api/clock", () => {
   /** The real clock driver on a fake now(), so the route is tested end to end without a port. */
   function clockSetup(startAt: number) {
     let realTime = 0;
-    const desk = createDesk({ startAt, bookOrders: { kind: "none" } });
+    const desk = createDesk({ startAt, bookOrders: scriptedBookOrders([]) });
     const driver = createClockDriver({ now: () => realTime, desk });
     let saves = 0;
     const handle = createHandler({ desk, driver, save: () => void saves++ });
@@ -120,7 +121,7 @@ describe("POST /api/clock", () => {
     const { post } = clockSetup(open);
     expect(await post({ speed })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, speed },
+      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, symbols: expect.any(Array), speed },
     });
   });
 
@@ -135,7 +136,15 @@ describe("POST /api/clock", () => {
     const { post, saves } = clockSetup(close);
     expect(await post({ jump: true })).toEqual({
       status: 200,
-      body: { marketClock: nextOpenAfterClose, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, speed: 1 },
+      body: {
+        marketClock: nextOpenAfterClose,
+        marketOpen: true,
+        cash: 0,
+        heldForWaitingBuys: 0,
+        buyingPower: 0,
+        symbols: expect.any(Array),
+        speed: 1,
+      },
     });
     expect(saves()).toBe(1);
   });
