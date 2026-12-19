@@ -64,6 +64,8 @@ export type BookOrder = RestingBookOrder | MarketableBookOrder;
 
 /** The generator's whole state, as plain JSON-safe data. */
 export type SavedBookOrderGenerator = {
+  /** The seed every Symbol's stream was taken from, kept so a run can be repeated. */
+  seed: number;
   readTo: number;
   symbols: {
     symbol: string;
@@ -84,7 +86,7 @@ type SymbolStream = SavedBookOrderGenerator["symbols"][number];
 
 export function createBookOrderGenerator(options: { seed: number; symbols: readonly string[] }): BookOrderGenerator {
   const streams = options.symbols.map((symbol) => startStream(symbol, streamSeed(options.seed, symbol)));
-  return generator({ readTo: 0, symbols: streams });
+  return generator({ seed: options.seed, readTo: 0, symbols: streams });
 }
 
 export function restoreBookOrderGenerator(saved: SavedBookOrderGenerator): BookOrderGenerator {

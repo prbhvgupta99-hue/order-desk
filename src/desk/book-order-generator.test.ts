@@ -104,6 +104,13 @@ describe("saving", () => {
     expect(restored.readUntil(3 * DAY)).toEqual(original.readUntil(3 * DAY));
   });
 
+  it("holds the seed it started from, also after a restore", () => {
+    const generator = createBookOrderGenerator({ seed: 42, symbols: ["AAPL"] });
+    generator.readUntil(DAY);
+    expect(generator.toSaved().seed).toBe(42);
+    expect(restoreBookOrderGenerator(JSON.parse(JSON.stringify(generator.toSaved()))).toSaved().seed).toBe(42);
+  });
+
   it("holds each Symbol's Crowd Mood in the saved data", () => {
     const generator = createBookOrderGenerator({ seed: 42, symbols: ["AAPL", "KO"] });
     generator.readUntil(DAY);

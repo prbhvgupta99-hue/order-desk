@@ -18,6 +18,9 @@ export type HandlerOptions = {
 /** A request the Trader got wrong: replied to with 400 and the message. */
 class BadRequest extends Error {}
 
+/** The desk changed but could not be saved: replied to with 500, and Order Desk stops (ADR 0007). */
+class SaveFailed extends Error {}
+
 /**
  * The HTTP layer as a plain function, so it is tested without a port. Before each Trader
  * action it advances the desk to now (driver.tick()), and it saves before it replies.
@@ -41,7 +44,12 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
       if (error instanceof Error) throw new BadRequest(error.message);
       throw error;
     }
-    await save();
+    try {
+      await save();
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new SaveFailed(`Order Desk could not save the desk, so it has stopped to keep what you see from getting ahead of what is saved. ${why}`);
+    }
     return result;
   }
 
@@ -76,6 +84,7 @@ export function createHandler({ desk, driver, save }: HandlerOptions): (request:
       return await route(request);
     } catch (error) {
       if (error instanceof BadRequest) return { status: 400, body: { error: error.message } };
+      if (error instanceof SaveFailed) return { status: 500, body: { error: error.message } };
       throw error;
     }
   };

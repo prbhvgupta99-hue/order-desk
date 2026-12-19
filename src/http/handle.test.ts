@@ -277,6 +277,20 @@ describe("POST /api/orders/:id/cancel", () => {
   });
 });
 
+describe("a failed save", () => {
+  it("replies 500 with a message that the desk could not be saved and Order Desk has stopped", async () => {
+    const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
+    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
+    const save = () => {
+      throw new Error("ENOSPC: no space left on device");
+    };
+    const handle = createHandler({ desk, driver, save });
+    const response = await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: expect.stringMatching(/could not save.*stopped.*ENOSPC/s) });
+  });
+});
+
 describe("unknown routes", () => {
   it("replies 404", async () => {
     const { handle } = setup();
