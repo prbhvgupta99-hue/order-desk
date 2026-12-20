@@ -1,0 +1,6 @@
+# Generated, vendored, or reference-only: not ours to reformat.
+package-lock.json
+factory-scaffold/
+.agents/
+.claude/
+data/

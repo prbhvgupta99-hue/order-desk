@@ -25,7 +25,19 @@ describe("GET /api/snapshot", () => {
     const { handle } = setup();
     expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed: 1, timeZone: "America/New_York" },
+      body: {
+        marketClock: open,
+        marketOpen: true,
+        cash: 0,
+        heldForWaitingBuys: 0,
+        buyingPower: 0,
+        holdings: [],
+        holdingsTotal: 0,
+        symbols: expect.any(Array),
+        orders: [],
+        speed: 1,
+        timeZone: "America/New_York",
+      },
     });
   });
 
@@ -48,7 +60,10 @@ describe("POST /api/deposits", () => {
         cash: 250_000,
         heldForWaitingBuys: 0,
         buyingPower: 250_000,
-        holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [],
+        holdings: [],
+        holdingsTotal: 0,
+        symbols: expect.any(Array),
+        orders: [],
         speed: 1,
         timeZone: "America/New_York",
       },
@@ -80,7 +95,7 @@ describe("POST /api/deposits", () => {
   it.each([
     [{ cents: 0 }, "A Deposit must be a whole number of cents above 0, but it was 0 cents."],
     [{ cents: 10.5 }, "A Deposit must be a whole number of cents above 0, but it was 10.5 cents."],
-    [{ cents: "100" }, "A Deposit must be a whole number of cents above 0, but it was \"100\" cents."],
+    [{ cents: "100" }, 'A Deposit must be a whole number of cents above 0, but it was "100" cents.'],
     [{}, "A Deposit must be a whole number of cents above 0, but it was missing."],
   ])("refuses %j with a 400 and the reason, and saves nothing", async (body, error) => {
     const { handle, saves, desk } = setup();
@@ -119,7 +134,19 @@ describe("POST /api/clock", () => {
     const { post } = clockSetup(open);
     expect(await post({ speed })).toEqual({
       status: 200,
-      body: { marketClock: open, marketOpen: true, cash: 0, heldForWaitingBuys: 0, buyingPower: 0, holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [], speed, timeZone: "America/New_York" },
+      body: {
+        marketClock: open,
+        marketOpen: true,
+        cash: 0,
+        heldForWaitingBuys: 0,
+        buyingPower: 0,
+        holdings: [],
+        holdingsTotal: 0,
+        symbols: expect.any(Array),
+        orders: [],
+        speed,
+        timeZone: "America/New_York",
+      },
     });
   });
 
@@ -140,7 +167,10 @@ describe("POST /api/clock", () => {
         cash: 0,
         heldForWaitingBuys: 0,
         buyingPower: 0,
-        holdings: [], holdingsTotal: 0, symbols: expect.any(Array), orders: [],
+        holdings: [],
+        holdingsTotal: 0,
+        symbols: expect.any(Array),
+        orders: [],
         speed: 1,
         timeZone: "America/New_York",
       },
@@ -153,7 +183,8 @@ describe("POST /api/clock", () => {
     expect(await post({ jump: true })).toEqual({
       status: 400,
       body: {
-        error: "The market is open, so there is nothing to jump over. Jump to next open only works while the market is closed.",
+        error:
+          "The market is open, so there is nothing to jump over. Jump to next open only works while the market is closed.",
       },
     });
     expect(desk.view().marketClock).toBe(open);
@@ -162,7 +193,7 @@ describe("POST /api/clock", () => {
 
   it.each([
     [{ speed: 5 }, "The speed must be 0 (paused), 1, 10, 60 or 600, but it was 5."],
-    [{ speed: "10" }, "The speed must be 0 (paused), 1, 10, 60 or 600, but it was \"10\"."],
+    [{ speed: "10" }, 'The speed must be 0 (paused), 1, 10, 60 or 600, but it was "10".'],
     [{}, "Send either a speed or jump: true."],
     [{ speed: 10, jump: true }, "Send either a speed or jump: true."],
     [{ jump: false }, "Send either a speed or jump: true."],
@@ -173,7 +204,15 @@ describe("POST /api/clock", () => {
 });
 
 describe("POST /api/orders", () => {
-  const askAt19010: ScriptedBookOrder = { symbol: "AAPL", at: 0, side: "sell", quantity: 10, type: "resting", price: 19_010, lifetime: 600 * 60_000 };
+  const askAt19010: ScriptedBookOrder = {
+    symbol: "AAPL",
+    at: 0,
+    side: "sell",
+    quantity: 10,
+    type: "resting",
+    price: 19_010,
+    lifetime: 600 * 60_000,
+  };
   const post = (handle: ReturnType<typeof setup>["handle"], body: unknown) =>
     handle({ method: "POST", path: "/api/orders", body: JSON.stringify(body) });
 
@@ -220,20 +259,45 @@ describe("POST /api/orders", () => {
 
   it("replies 200 with a Blocked Order: a Verdict is not an error", async () => {
     const { handle } = setup();
-    const response = await post(handle, { symbol: "ZZZ", side: "sell", orderType: "limit", quantity: 1, limitPrice: 100 });
+    const response = await post(handle, {
+      symbol: "ZZZ",
+      side: "sell",
+      orderType: "limit",
+      quantity: 1,
+      limitPrice: 100,
+    });
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({
-      order: { id: 1, symbol: "ZZZ", limitPrice: 100, lastPrice: null, verdict: "Blocked", violations: [{ rule: "known-symbol" }] },
+      order: {
+        id: 1,
+        symbol: "ZZZ",
+        limitPrice: 100,
+        lastPrice: null,
+        verdict: "Blocked",
+        violations: [{ rule: "known-symbol" }],
+      },
     });
   });
 
   it.each([
     [{ side: "buy", orderType: "market", quantity: 1 }, "Choose a Symbol for the Order."],
     [{ symbol: "AAPL", side: "hold", orderType: "market", quantity: 1 }, "The Order must be a buy or a sell."],
-    [{ symbol: "AAPL", side: "buy", orderType: "stop", quantity: 1 }, "The Order must be a Limit Order or a Market Order."],
-    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" }, "The Quantity must be sent as a number, or null when none was entered."],
-    [{ symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: "100" }, "The Limit Price must be sent as a number of cents, or null when none was entered."],
-    [{ symbol: "AAPL", side: "buy", orderType: "market", quantity: 1, limitPrice: 18_000 }, "A Market Order has no Limit Price. Send it as a Limit Order to set one."],
+    [
+      { symbol: "AAPL", side: "buy", orderType: "stop", quantity: 1 },
+      "The Order must be a Limit Order or a Market Order.",
+    ],
+    [
+      { symbol: "AAPL", side: "buy", orderType: "market", quantity: "1" },
+      "The Quantity must be sent as a number, or null when none was entered.",
+    ],
+    [
+      { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: "100" },
+      "The Limit Price must be sent as a number of cents, or null when none was entered.",
+    ],
+    [
+      { symbol: "AAPL", side: "buy", orderType: "market", quantity: 1, limitPrice: 18_000 },
+      "A Market Order has no Limit Price. Send it as a Limit Order to set one.",
+    ],
   ])("refuses a structurally broken body %j with a 400 and the reason, and keeps nothing", async (body, error) => {
     const { handle, desk, saves } = setup();
     expect(await post(handle, body)).toEqual({ status: 400, body: { error } });
@@ -247,12 +311,32 @@ describe("POST /api/orders: whatever the page can send reaches the Rules and Ord
     handle({ method: "POST", path: "/api/orders", body: JSON.stringify(body) });
 
   it.each([
-    ["a blank Quantity (the page sends null)", { symbol: "AAPL", side: "buy", orderType: "market", quantity: null }, "positive-whole-quantity"],
+    [
+      "a blank Quantity (the page sends null)",
+      { symbol: "AAPL", side: "buy", orderType: "market", quantity: null },
+      "positive-whole-quantity",
+    ],
     ["no Quantity at all", { symbol: "AAPL", side: "buy", orderType: "market" }, "positive-whole-quantity"],
-    ["a fractional Quantity", { symbol: "AAPL", side: "sell", orderType: "market", quantity: 2.5 }, "positive-whole-quantity"],
-    ["a Limit Price not in whole cents (1.234 typed)", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: 123.4 }, "whole-cent-limit-price"],
-    ["a blank Limit Price (the page sends null)", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: null }, "whole-cent-limit-price"],
-    ["no Limit Price at all", { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 }, "whole-cent-limit-price"],
+    [
+      "a fractional Quantity",
+      { symbol: "AAPL", side: "sell", orderType: "market", quantity: 2.5 },
+      "positive-whole-quantity",
+    ],
+    [
+      "a Limit Price not in whole cents (1.234 typed)",
+      { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: 123.4 },
+      "whole-cent-limit-price",
+    ],
+    [
+      "a blank Limit Price (the page sends null)",
+      { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1, limitPrice: null },
+      "whole-cent-limit-price",
+    ],
+    [
+      "no Limit Price at all",
+      { symbol: "AAPL", side: "buy", orderType: "limit", quantity: 1 },
+      "whole-cent-limit-price",
+    ],
   ])("keeps an Order with %s as Blocked, replies 200 and saves", async (_, body, rule) => {
     const { handle, desk, saves } = setup();
     const response = await post(handle, body);
@@ -270,7 +354,13 @@ describe("POST /api/orders: whatever the page can send reaches the Rules and Ord
 });
 
 describe("POST /api/orders/:id/cancel", () => {
-  const limitBuy = { symbol: "AAPL", side: "buy" as const, orderType: "limit" as const, quantity: 4, limitPrice: 18_000 };
+  const limitBuy = {
+    symbol: "AAPL",
+    side: "buy" as const,
+    orderType: "limit" as const,
+    quantity: 4,
+    limitPrice: 18_000,
+  };
   const cancel = (handle: ReturnType<typeof setup>["handle"], id: string) =>
     handle({ method: "POST", path: `/api/orders/${id}/cancel` });
 
@@ -282,8 +372,20 @@ describe("POST /api/orders/:id/cancel", () => {
     expect(response).toEqual({
       status: 200,
       body: {
-        order: expect.objectContaining({ id: 1, verdict: "Approved", status: "Cancelled", remainingQuantity: 4, fills: [] }),
-        snapshot: expect.objectContaining({ marketClock: open + 60_000, cash: 100_000, heldForWaitingBuys: 0, buyingPower: 100_000, speed: 1 }),
+        order: expect.objectContaining({
+          id: 1,
+          verdict: "Approved",
+          status: "Cancelled",
+          remainingQuantity: 4,
+          fills: [],
+        }),
+        snapshot: expect.objectContaining({
+          marketClock: open + 60_000,
+          cash: 100_000,
+          heldForWaitingBuys: 0,
+          buyingPower: 100_000,
+          speed: 1,
+        }),
       },
     });
     expect(saves).toEqual([100_000]);
@@ -294,14 +396,20 @@ describe("POST /api/orders/:id/cancel", () => {
     desk.deposit(100_000);
     desk.submitOrder(limitBuy);
     await cancel(handle, "1");
-    expect(await cancel(handle, "1")).toEqual({ status: 400, body: { error: "Order 1 can't be cancelled: it was already cancelled." } });
+    expect(await cancel(handle, "1")).toEqual({
+      status: 400,
+      body: { error: "Order 1 can't be cancelled: it was already cancelled." },
+    });
     expect(await cancel(handle, "7")).toEqual({ status: 400, body: { error: "There is no Order 7." } });
     expect(saves).toHaveLength(1);
   });
 
   it("replies 404 for an id that is not a whole number", async () => {
     const { handle } = setup();
-    expect(await cancel(handle, "abc")).toEqual({ status: 404, body: { error: "There is no POST /api/orders/abc/cancel." } });
+    expect(await cancel(handle, "abc")).toEqual({
+      status: 404,
+      body: { error: "There is no POST /api/orders/abc/cancel." },
+    });
   });
 });
 
@@ -335,7 +443,9 @@ describe("a failed save", () => {
     await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) });
     const clock = desk.view().marketClock;
     expect(await handle({ method: "GET", path: "/api/snapshot" })).toEqual(stopped);
-    expect(await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) })).toEqual(stopped);
+    expect(await handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) })).toEqual(
+      stopped,
+    );
     expect(desk.view()).toMatchObject({ marketClock: clock, cash: 100 });
   });
 

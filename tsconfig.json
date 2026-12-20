@@ -18,6 +18,6 @@
 
     "noEmit": true
   },
-  "include": ["src", "*.ts"],
+  "include": ["src", "scripts", "*.ts"],
   "exclude": ["node_modules", "factory-scaffold", "src/page/page.ts"]
 }

@@ -25,6 +25,8 @@ next to it as `*.test.ts`.
 - `npm run lint:boundaries`: import rules only (dependency-cruiser).
 - `npm run typecheck` / `npm test` / `npm run test:watch`
 - `npx tsx <file>.ts` runs a TypeScript file directly.
+- `npm run format` / `npm run format:check`: Prettier (`.prettierrc.json`, print width 120).
+- Pre-commit hook (`.githooks/pre-commit` → `scripts/pre-commit.ts`, installed by `npm install`): refuses staged files that Prettier would change, or that are over 5,000 tokens (bytes / 4). Split a big file rather than skipping the hook.
 
 ## Rules for agents
 

@@ -57,7 +57,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const server = createServer((request, response) => {
     serve(request, response).catch((error: unknown) => {
       console.error(error);
-      if (!response.headersSent) send(response, { status: 500, body: { error: "Something went wrong in Order Desk." } });
+      if (!response.headersSent)
+        send(response, { status: 500, body: { error: "Something went wrong in Order Desk." } });
       else response.end();
     });
   });

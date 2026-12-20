@@ -91,7 +91,9 @@ function readSnapshot(path: string, version: number): unknown {
     text = readFileSync(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new SaveFileError(`The save file ${path} can't be read (${(error as Error).message}). Order Desk has not changed it.`);
+    throw new SaveFileError(
+      `The save file ${path} can't be read (${(error as Error).message}). Order Desk has not changed it.`,
+    );
   }
   let snapshot: unknown;
   try {
@@ -101,7 +103,8 @@ function readSnapshot(path: string, version: number): unknown {
       `The save file ${path} can't be read: it is not valid JSON (${(error as Error).message}). Order Desk has not changed it; move or delete it to start a new desk.`,
     );
   }
-  const found = typeof snapshot === "object" && snapshot !== null && "version" in snapshot ? snapshot.version : undefined;
+  const found =
+    typeof snapshot === "object" && snapshot !== null && "version" in snapshot ? snapshot.version : undefined;
   if (found !== version) {
     throw new SaveFileError(
       `The save file ${path} is ${found === undefined ? "not an Order Desk snapshot (it has no version)" : `version ${JSON.stringify(found)}`}, but this Order Desk reads only version ${version}. Order Desk has not changed it; move or delete it to start a new desk.`,
