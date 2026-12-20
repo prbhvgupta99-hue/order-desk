@@ -4,8 +4,8 @@
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBookOrderGenerator, restoreBookOrderGenerator, type SavedBookOrderGenerator } from "../desk/book-order-generator.js";
-import { createDesk, DESK_SAVE_VERSION, restoreDesk, SYMBOLS, type Desk, type SavedDesk } from "../desk/desk.js";
+import { DESK_SAVE_VERSION } from "../desk/desk.js";
+import { openDesk, type OpenedDesk } from "../desk/open-desk.js";
 import { nextOpen } from "../market-hours/market-hours.js";
 import { openSaveFile, SaveFileError, type SaveFile } from "../store/save-file.js";
 import { startServer } from "./server.js";
@@ -38,27 +38,21 @@ try {
   process.exit(1);
 }
 
-let desk: Desk;
-let seed: number;
-if (store.saved === null) {
-  seed = envSeed ?? Math.floor(Math.random() * 2 ** 32);
-  desk = createDesk({ startAt: nextOpen(Date.now()), bookOrders: createBookOrderGenerator({ seed, symbols: SYMBOLS.map((s) => s.symbol) }) });
+let opened: OpenedDesk;
+try {
+  opened = openDesk(store.saved, { seed: envSeed ?? Math.floor(Math.random() * 2 ** 32), startAt: nextOpen(Date.now()) });
+} catch (error) {
+  console.error(
+    `The save file ${savePath} can't be read: it does not hold a desk Order Desk can restore (${(error as Error).message}) Order Desk has not changed it; move or delete it to start a new desk.`,
+  );
+  store.release();
+  process.exit(1);
+}
+const { desk, seed } = opened;
+if (opened.isNew) {
   console.log(`New desk saved to ${savePath}`);
   console.log(`Seed ${seed} (start with a new save file and ORDER_DESK_SEED=${seed} to repeat this market)`);
 } else {
-  try {
-    const saved = store.saved as SavedDesk;
-    const bookOrders = saved.bookOrders as SavedBookOrderGenerator;
-    desk = restoreDesk(saved, { bookOrders: restoreBookOrderGenerator(bookOrders) });
-    seed = bookOrders.seed;
-    desk.view();
-  } catch (error) {
-    console.error(
-      `The save file ${savePath} can't be read: it does not hold a desk Order Desk can restore (${(error as Error).message}). Order Desk has not changed it; move or delete it to start a new desk.`,
-    );
-    store.release();
-    process.exit(1);
-  }
   console.log(`Carrying on from ${savePath} at ${new Date(desk.view().marketClock).toISOString()} Market Clock time`);
   console.log(`Seed ${seed}`);
   if (envSeed !== undefined && envSeed !== seed) console.log(`ORDER_DESK_SEED=${envSeed} is ignored: the save file already has seed ${seed}.`);

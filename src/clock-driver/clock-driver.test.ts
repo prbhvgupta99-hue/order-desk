@@ -7,7 +7,7 @@ const open = Date.parse("2026-12-16T14:30:00Z");
 function setup() {
   let realTime = 1_000_000;
   const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
-  const driver = createClockDriver({ now: () => realTime, desk });
+  const driver = createClockDriver({ now: () => realTime, desk, marketClock: desk.view().marketClock });
   return { desk, driver, pass: (ms: number) => (realTime += ms) };
 }
 
@@ -46,7 +46,7 @@ describe("the clock driver at 1×", () => {
     desk.advance(open + 5_000);
     const restored = restoreDesk(desk.toSaved(), { bookOrders: scriptedBookOrders([]) });
     let realTime = 10 * 24 * 3_600_000; // ten days later
-    const driver = createClockDriver({ now: () => realTime, desk: restored });
+    const driver = createClockDriver({ now: () => realTime, desk: restored, marketClock: restored.view().marketClock });
     driver.tick();
     expect(restored.view().marketClock).toBe(open + 5_000);
     realTime += 1_000;
@@ -58,7 +58,7 @@ describe("the clock driver at 1×", () => {
     const close = Date.parse("2026-12-16T21:00:00Z");
     let realTime = 0;
     const desk = createDesk({ startAt: close, bookOrders: scriptedBookOrders([]) });
-    const driver = createClockDriver({ now: () => realTime, desk });
+    const driver = createClockDriver({ now: () => realTime, desk, marketClock: desk.view().marketClock });
     realTime += 60_000;
     driver.tick();
     expect(desk.view()).toMatchObject({ marketClock: close + 60_000, marketOpen: false });
@@ -81,7 +81,8 @@ describe("the clock driver's speeds", () => {
     const targets: number[] = [];
     const driver = createClockDriver({
       now: () => realTime,
-      desk: { view: () => desk.view(), advance: (to) => (targets.push(to), desk.advance(to)) },
+      desk: { advance: (to) => (targets.push(to), desk.advance(to)) },
+      marketClock: open,
     });
     driver.setSpeed(0);
     realTime += 5_000;
@@ -118,7 +119,7 @@ describe("Jump to next open", () => {
   function closedSetup(startAt = close) {
     let realTime = 0;
     const desk = createDesk({ startAt, bookOrders: scriptedBookOrders([]) });
-    const driver = createClockDriver({ now: () => realTime, desk });
+    const driver = createClockDriver({ now: () => realTime, desk, marketClock: desk.view().marketClock });
     return { desk, driver, pass: (ms: number) => (realTime += ms) };
   }
 

@@ -3,7 +3,6 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { createClockDriver } from "../clock-driver/clock-driver.js";
 import type { Desk } from "../desk/desk.js";
 import { createHandler, type HttpResponse } from "../http/handle.js";
 
@@ -50,11 +49,10 @@ async function bundlePage(): Promise<string> {
   return result.outputFiles[0]!.text;
 }
 
-/** Wires the desk, the clock driver and the HTTP layer into node:http, listening only on 127.0.0.1. */
+/** Wires the desk and the HTTP layer into node:http, listening only on 127.0.0.1. */
 export async function startServer(options: ServerOptions): Promise<RunningServer> {
   const { port, now, desk, save = () => {}, onSaveFailed } = options;
-  const driver = createClockDriver({ now, desk });
-  const { handle, tick } = createHandler({ desk, driver, save, ...(onSaveFailed ? { onSaveFailed } : {}) });
+  const { handle, tick } = createHandler({ desk, now, save, ...(onSaveFailed ? { onSaveFailed } : {}) });
 
   const server = createServer((request, response) => {
     serve(request, response).catch((error: unknown) => {

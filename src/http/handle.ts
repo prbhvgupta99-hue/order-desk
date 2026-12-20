@@ -1,4 +1,4 @@
-import { SPEEDS, type ClockDriver, type Speed } from "../clock-driver/clock-driver.js";
+import { createClockDriver, SPEEDS, type Speed } from "../clock-driver/clock-driver.js";
 import { depositRefusal, type Desk, type DeskView, type OrderRecord } from "../desk/desk.js";
 import { MARKET_TIME_ZONE } from "../market-hours/market-hours.js";
 import type { Order } from "../rules/judge-order.js";
@@ -10,8 +10,10 @@ export type HttpResponse = { status: number; body: unknown };
 export type DeskSnapshot = DeskView & { speed: number; timeZone: string };
 
 export type HandlerOptions = {
+  /** The desk to serve. From now on only the handler moves its Market Clock: don't call desk.advance elsewhere. */
   desk: Desk;
-  driver: ClockDriver;
+  /** Real time in milliseconds, for the clock driver the handler makes. Only the server entry point passes the real clock. */
+  now: () => number;
   /** Saves the desk. Every route that changes the desk, and every clock tick, awaits it (before replying). */
   save: () => void | Promise<void>;
   /** Called once, with the error, when a save fails, so the entry point can stop Order Desk (ADR 0007). */
@@ -35,7 +37,8 @@ class SaveFailed extends Error {}
  * action it advances the desk to now (driver.tick()), and it saves before it replies.
  * Once a save has failed, every request gets that error, so the page shows why Order Desk stopped.
  */
-export function createHandler({ desk, driver, save, onSaveFailed }: HandlerOptions): Handler {
+export function createHandler({ desk, now, save, onSaveFailed }: HandlerOptions): Handler {
+  const driver = createClockDriver({ now, desk, marketClock: desk.view().marketClock });
   const snapshot = (): DeskSnapshot => ({ ...desk.view(), speed: driver.speed(), timeZone: MARKET_TIME_ZONE });
   let saveFailed: SaveFailed | null = null;
 

@@ -1,5 +1,5 @@
 import type { Desk } from "../desk/desk.js";
-import { nextOpen } from "../market-hours/market-hours.js";
+import { isMarketHours, nextOpen } from "../market-hours/market-hours.js";
 
 /** The speeds the Trader can pick: how many Market Clock milliseconds pass per real millisecond. 0 is paused. */
 export const SPEEDS = [0, 1, 10, 60, 600] as const;
@@ -19,7 +19,13 @@ export type ClockDriver = {
 export type ClockDriverOptions = {
   /** Real time in milliseconds. Only the server entry point passes the real clock. */
   now: () => number;
-  desk: Pick<Desk, "advance" | "view">;
+  /**
+   * The desk to move. Only the driver may move its Market Clock from now on (Trader actions don't move it),
+   * so the driver always knows the time without asking the desk.
+   */
+  desk: Pick<Desk, "advance">;
+  /** The desk's Market Clock when the driver is made. */
+  marketClock: number;
 };
 
 /**
@@ -28,18 +34,24 @@ export type ClockDriverOptions = {
  * measures from it, so the target never depends on how often tick runs. Changing the
  * speed first ticks at the old speed, then moves the anchor to now.
  */
-export function createClockDriver({ now, desk }: ClockDriverOptions): ClockDriver {
+export function createClockDriver({ now, desk, marketClock: start }: ClockDriverOptions): ClockDriver {
   let speed: Speed = 1;
-  let anchor = { real: now(), market: desk.view().marketClock };
+  let marketClock = start;
+  let anchor = { real: now(), market: marketClock };
+
+  function advance(to: number) {
+    desk.advance(to);
+    marketClock = to;
+  }
 
   function tick() {
     if (speed === 0) return;
     const target = anchor.market + (now() - anchor.real) * speed;
-    if (target > desk.view().marketClock) desk.advance(target);
+    if (target > marketClock) advance(target);
   }
 
   function reanchor() {
-    anchor = { real: now(), market: desk.view().marketClock };
+    anchor = { real: now(), market: marketClock };
   }
 
   return {
@@ -52,13 +64,12 @@ export function createClockDriver({ now, desk }: ClockDriverOptions): ClockDrive
     },
     jumpToNextOpen() {
       tick();
-      const { marketClock, marketOpen } = desk.view();
-      if (marketOpen) {
+      if (isMarketHours(marketClock)) {
         throw new Error(
           "The market is open, so there is nothing to jump over. Jump to next open only works while the market is closed.",
         );
       }
-      desk.advance(nextOpen(marketClock));
+      advance(nextOpen(marketClock));
       reanchor();
     },
   };

@@ -14,7 +14,7 @@ The ADRs in `docs/adr/` and the terms in `GLOSSARY.md` are standards too. Cite t
 
 ## Outside input is checked at the boundary
 
-TypeScript types don't protect against JSON. `src/http/handle.ts` and the save-file reader check every field they read: present, the right type, and consistent with the other fields. A field that contradicts the rest is refused, not ignored. Example: a Market Order that sends a Limit Price. Past the boundary, code trusts its types.
+TypeScript types don't protect against JSON. `src/http/handle.ts` and `src/desk/open-desk.ts` (the save file) check every field they read: present, the right type, and consistent with the other fields. A field that contradicts the rest is refused, not ignored. Example: a Market Order that sends a Limit Price. Past the boundary, code trusts its types.
 
 ## Every number in the spec is pinned by a test
 

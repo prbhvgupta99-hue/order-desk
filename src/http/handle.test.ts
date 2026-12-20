@@ -1,24 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { createDesk, scriptedBookOrders, type ScriptedBookOrder } from "../desk/desk.js";
-import { createClockDriver, type ClockDriver } from "../clock-driver/clock-driver.js";
 import { createHandler } from "./handle.js";
 
 const open = Date.parse("2026-12-16T14:30:00Z");
 
-/** A driver that, on each tick, moves the desk one minute on, as a real driver would after a minute of real time. */
+/** Real time that is a minute later each time it is read, so each request or tick moves the desk one minute on at 1×. */
+function minuteSteps() {
+  let realTime = 0;
+  return () => (realTime += 60_000);
+}
+
 function setup(bookOrders: ScriptedBookOrder[] = []) {
   const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders(bookOrders) });
-  const driver: ClockDriver = {
-    tick: () => desk.advance(desk.view().marketClock + 60_000),
-    speed: () => 1,
-    setSpeed: () => {},
-    jumpToNextOpen: () => {},
-  };
   const saves: number[] = [];
   const save = () => {
     saves.push(desk.view().cash);
   };
-  const { handle, tick } = createHandler({ desk, driver, save });
+  const { handle, tick } = createHandler({ desk, now: minuteSteps(), save });
   return { desk, handle, tick, saves };
 }
 
@@ -59,7 +57,6 @@ describe("POST /api/deposits", () => {
 
   it("saves the desk after the Deposit and before it replies", async () => {
     const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
-    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     let finishSave = () => {};
     const savedCash: number[] = [];
     const save = () =>
@@ -67,7 +64,7 @@ describe("POST /api/deposits", () => {
         savedCash.push(desk.view().cash);
         finishSave = resolve;
       });
-    const { handle } = createHandler({ desk, driver, save });
+    const { handle } = createHandler({ desk, now: () => 0, save });
     let replied = false;
     const reply = handle({ method: "POST", path: "/api/deposits", body: JSON.stringify({ cents: 100 }) }).then(
       (response) => ((replied = true), response),
@@ -108,13 +105,12 @@ describe("POST /api/clock", () => {
   const close = Date.parse("2026-12-16T21:00:00Z");
   const nextOpenAfterClose = Date.parse("2026-12-17T14:30:00Z");
 
-  /** The real clock driver on a fake now(), so the route is tested end to end without a port. */
+  /** A fake now(), so the route is tested end to end without a port. */
   function clockSetup(startAt: number) {
     let realTime = 0;
     const desk = createDesk({ startAt, bookOrders: scriptedBookOrders([]) });
-    const driver = createClockDriver({ now: () => realTime, desk });
     let saves = 0;
-    const { handle } = createHandler({ desk, driver, save: () => void saves++ });
+    const { handle } = createHandler({ desk, now: () => realTime, save: () => void saves++ });
     const post = (body: unknown) => handle({ method: "POST", path: "/api/clock", body: JSON.stringify(body) });
     return { desk, post, pass: (ms: number) => (realTime += ms), saves: () => saves };
   }
@@ -322,11 +318,10 @@ describe("a failed save", () => {
   const stopped = { status: 503, body: { error: expect.stringMatching(/could not save.*stopped.*ENOSPC/s) } };
   function failingSetup() {
     const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
-    const driver: ClockDriver = { tick: () => desk.advance(desk.view().marketClock + 60_000), speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     const save = () => {
       throw new Error("ENOSPC: no space left on device");
     };
-    return { desk, ...createHandler({ desk, driver, save }) };
+    return { desk, ...createHandler({ desk, now: minuteSteps(), save }) };
   }
 
   it("replies 503 with a message that the desk could not be saved and Order Desk has stopped", async () => {
@@ -355,11 +350,10 @@ describe("a failed save", () => {
 
   it("calls onSaveFailed once, with the error, so the entry point can stop Order Desk", async () => {
     const desk = createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) });
-    const driver: ClockDriver = { tick: () => {}, speed: () => 1, setSpeed: () => {}, jumpToNextOpen: () => {} };
     const failures: string[] = [];
     const { tick, handle } = createHandler({
       desk,
-      driver,
+      now: () => 0,
       save: () => {
         throw new Error("ENOSPC");
       },
