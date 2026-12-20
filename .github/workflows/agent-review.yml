@@ -179,12 +179,11 @@ jobs:
           npm install -g agent-browser@0.27.0
           agent-browser install
 
-      - name: Migrate and seed the database
-        # The pre-commit hook runs on every commit the agent makes, and the
-        # repo's checks need a database.
-        run: |
-          npm run db:migrate
-          npm run db:seed
+      - name: Set up the app for the agent
+        # `npm run agent:setup` (scripts/agent-setup.ts) readies whatever the app
+        # needs before an agent works on it. Cadence migrated and seeded a
+        # database here; Order Desk gets a fresh save file and a fixed seed.
+        run: npm run agent:setup
 
       - name: Open the branch
         run: |

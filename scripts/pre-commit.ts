@@ -8,7 +8,7 @@ import * as prettier from "prettier";
 const MAX_TOKENS = 5_000;
 const BYTES_PER_TOKEN = 4;
 /** Generated or vendored files: nobody splits these by hand. */
-const SIZE_EXEMPT = [/(^|\/)package-lock\.json$/, /^factory-scaffold\//, /^\.agents\//];
+const SIZE_EXEMPT = [/(^|\/)package-lock\.json$/, /^\.agents\//];
 
 const git = (args: string[], input?: string) => execFileSync("git", args, { input, maxBuffer: 256 * 1024 * 1024 });
 
