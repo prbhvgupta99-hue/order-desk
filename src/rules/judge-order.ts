@@ -25,7 +25,12 @@ export type Snapshot = {
 
 export type RuleName =
   | "market-open"
-  | "known-symbol" | "positive-whole-quantity" | "whole-cent-limit-price" | "price-band" | "buying-power" | "available-quantity";
+  | "known-symbol"
+  | "positive-whole-quantity"
+  | "whole-cent-limit-price"
+  | "price-band"
+  | "buying-power"
+  | "available-quantity";
 
 export type Violation = { rule: RuleName; reason: string };
 
@@ -61,7 +66,11 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
   let limitPrice: number | null = null;
   if (order.orderType === "limit") {
     if (Number.isInteger(order.limitPrice)) limitPrice = order.limitPrice;
-    else violations.push({ rule: "whole-cent-limit-price", reason: "Enter the Limit Price in dollars and whole cents, for example 189.50." });
+    else
+      violations.push({
+        rule: "whole-cent-limit-price",
+        reason: "Enter the Limit Price in dollars and whole cents, for example 189.50.",
+      });
   }
 
   if (lastPrice !== undefined && limitPrice !== null) {
@@ -79,7 +88,8 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
   }
 
   // Cost and Available Quantity cannot be judged for an unknown Symbol, an invalid Quantity or an invalid Limit Price.
-  const canJudgeHoldingsAndCash = lastPrice !== undefined && quantity !== null && (order.orderType === "market" || limitPrice !== null);
+  const canJudgeHoldingsAndCash =
+    lastPrice !== undefined && quantity !== null && (order.orderType === "market" || limitPrice !== null);
 
   if (canJudgeHoldingsAndCash && order.side === "buy") {
     const cost = buyCost(order.symbol, quantity, limitPrice, snapshot);
@@ -95,7 +105,10 @@ export function judgeOrder(order: Order, snapshot: Snapshot): Verdict {
     const available = snapshot.availableQuantity.get(order.symbol) ?? 0;
     if (quantity > available) {
       const holding = snapshot.holdings.get(order.symbol) ?? 0;
-      violations.push({ rule: "available-quantity", reason: availableQuantityReason(order.symbol, holding, available) });
+      violations.push({
+        rule: "available-quantity",
+        reason: availableQuantityReason(order.symbol, holding, available),
+      });
     }
   }
 

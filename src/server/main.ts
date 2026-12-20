@@ -19,7 +19,10 @@ if (!Number.isInteger(port) || port < 0 || port > 65_535) {
 // The seed behind every Book Order, on first start only: random, unless ORDER_DESK_SEED gives one to repeat a run.
 const seedText = process.env.ORDER_DESK_SEED;
 const envSeed = seedText === undefined ? undefined : Number(seedText);
-if (seedText !== undefined && (seedText.trim() === "" || !Number.isInteger(envSeed) || envSeed! < 0 || envSeed! >= 2 ** 32)) {
+if (
+  seedText !== undefined &&
+  (seedText.trim() === "" || !Number.isInteger(envSeed) || envSeed! < 0 || envSeed! >= 2 ** 32)
+) {
   console.error(`ORDER_DESK_SEED must be a whole number from 0 to 4294967295, but it was "${seedText}".`);
   process.exit(1);
 }
@@ -40,7 +43,10 @@ try {
 
 let opened: OpenedDesk;
 try {
-  opened = openDesk(store.saved, { seed: envSeed ?? Math.floor(Math.random() * 2 ** 32), startAt: nextOpen(Date.now()) });
+  opened = openDesk(store.saved, {
+    seed: envSeed ?? Math.floor(Math.random() * 2 ** 32),
+    startAt: nextOpen(Date.now()),
+  });
 } catch (error) {
   console.error(
     `The save file ${savePath} can't be read: it does not hold a desk Order Desk can restore (${(error as Error).message}) Order Desk has not changed it; move or delete it to start a new desk.`,
@@ -55,7 +61,8 @@ if (opened.isNew) {
 } else {
   console.log(`Carrying on from ${savePath} at ${new Date(desk.view().marketClock).toISOString()} Market Clock time`);
   console.log(`Seed ${seed}`);
-  if (envSeed !== undefined && envSeed !== seed) console.log(`ORDER_DESK_SEED=${envSeed} is ignored: the save file already has seed ${seed}.`);
+  if (envSeed !== undefined && envSeed !== seed)
+    console.log(`ORDER_DESK_SEED=${envSeed} is ignored: the save file already has seed ${seed}.`);
 }
 
 /** Saves the desk outside a request or tick; on failure, says why and returns false. */

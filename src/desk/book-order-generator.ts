@@ -106,7 +106,9 @@ function generator(state: SavedBookOrderGenerator): BookOrderGenerator {
   return {
     readUntil(openTime) {
       if (!Number.isFinite(openTime) || openTime < state.readTo) {
-        throw new RangeError(`Book Orders are read forward only: already read to ${state.readTo}, asked for ${openTime}`);
+        throw new RangeError(
+          `Book Orders are read forward only: already read to ${state.readTo}, asked for ${openTime}`,
+        );
       }
       const out: BookOrder[] = [];
       for (const stream of state.symbols) {
@@ -209,4 +211,3 @@ function exponential(u: number): number {
 function clamp(x: number, max: number): number {
   return Math.max(-max, Math.min(max, x));
 }
-

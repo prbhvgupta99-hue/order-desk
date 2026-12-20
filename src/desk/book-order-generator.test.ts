@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createBookOrderGenerator, restoreBookOrderGenerator, targetPrice, type BookOrder } from "./book-order-generator.js";
+import {
+  createBookOrderGenerator,
+  restoreBookOrderGenerator,
+  targetPrice,
+  type BookOrder,
+} from "./book-order-generator.js";
 
 const MINUTE = 60_000;
 const SYMBOLS = ["AAPL", "MSFT", "NVDA", "KO", "F"];
@@ -189,7 +194,17 @@ describe("the Book Order model (ADR 0005)", () => {
 
 describe("targetPrice", () => {
   function bookOrder(overrides: Partial<Extract<BookOrder, { type: "resting" }>> = {}) {
-    return { symbol: "AAPL", at: 0, side: "buy", quantity: 1, type: "resting", distancePct: 0.1, moodShiftPct: 0, lifetime: MINUTE, ...overrides } as Extract<BookOrder, { type: "resting" }>;
+    return {
+      symbol: "AAPL",
+      at: 0,
+      side: "buy",
+      quantity: 1,
+      type: "resting",
+      distancePct: 0.1,
+      moodShiftPct: 0,
+      lifetime: MINUTE,
+      ...overrides,
+    } as Extract<BookOrder, { type: "resting" }>;
   }
 
   it("places a buy its distance below the Last Price, in whole cents", () => {
@@ -209,7 +224,9 @@ describe("targetPrice", () => {
 function correlation(xs: number[], ys: number[]): number {
   const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
   const my = ys.reduce((a, b) => a + b, 0) / ys.length;
-  let sxy = 0, sxx = 0, syy = 0;
+  let sxy = 0,
+    sxx = 0,
+    syy = 0;
   for (let i = 0; i < xs.length; i++) {
     sxy += (xs[i]! - mx) * (ys[i]! - my);
     sxx += (xs[i]! - mx) ** 2;

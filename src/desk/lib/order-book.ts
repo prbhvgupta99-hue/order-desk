@@ -44,7 +44,8 @@ export function rest(book: OrderBook, side: Side, entry: Resting): void {
 /** A resting price moved back one cent behind the opposite best price if it would cross it, and never below 1 cent. */
 export function uncrossed(book: OrderBook, side: Side, price: number): number {
   const opposite = oppositeList(book, side)[0]?.price;
-  if (opposite !== undefined && atLeastAsGood(side, price, opposite)) price = side === "buy" ? opposite - 1 : opposite + 1;
+  if (opposite !== undefined && atLeastAsGood(side, price, opposite))
+    price = side === "buy" ? opposite - 1 : opposite + 1;
   return Math.max(1, price);
 }
 
@@ -64,7 +65,11 @@ export function take(book: OrderBook, side: Side, quantity: number, limitPrice?:
   while (remaining > 0 && list.length > 0 && crosses(list[0]!.price)) {
     const best = list[0]!;
     const traded = Math.min(remaining, best.quantity);
-    trades.push({ price: best.price, quantity: traded, ...(best.orderId === undefined ? {} : { orderId: best.orderId }) });
+    trades.push({
+      price: best.price,
+      quantity: traded,
+      ...(best.orderId === undefined ? {} : { orderId: best.orderId }),
+    });
     book.lastPrice = best.price;
     best.quantity -= traded;
     remaining -= traded;
@@ -99,8 +104,7 @@ export function levels(list: readonly Resting[], count: number): PriceLevel[] {
 
 /** Something waiting in a saved book, in book order: a Book Order with what is left of its lifetime, or a Trader's Order. */
 export type SavedResting =
-  | { price: number; quantity: number; remainingLifetime: number }
-  | { price: number; quantity: number; orderId: number };
+  { price: number; quantity: number; remainingLifetime: number } | { price: number; quantity: number; orderId: number };
 
 /** A book as plain JSON-safe facts (ADR 0007); Best Bid and Best Ask are worked out again on restore. */
 export type SavedBook = { lastPrice: number; bids: SavedResting[]; asks: SavedResting[] };

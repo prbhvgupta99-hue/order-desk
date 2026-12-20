@@ -10,7 +10,11 @@ afterEach(async () => {
 
 describe("the real server (smoke test)", () => {
   it("listens on 127.0.0.1 and serves the snapshot and the page", async () => {
-    server = await startServer({ port: 0, now: () => 0, desk: createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) }) });
+    server = await startServer({
+      port: 0,
+      now: () => 0,
+      desk: createDesk({ startAt: open, bookOrders: scriptedBookOrders([]) }),
+    });
     expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
 
     const snapshot = await fetch(`${server.url}/api/snapshot`);

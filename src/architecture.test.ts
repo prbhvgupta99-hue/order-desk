@@ -24,5 +24,4 @@ describe("architecture (ADRs)", () => {
   it("src holds TypeScript, not JavaScript (AGENTS.md)", () => {
     expect(files.filter((f) => /\.(c|m)?jsx?$/.test(f))).toEqual([]);
   });
-
 });

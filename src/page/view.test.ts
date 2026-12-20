@@ -1,20 +1,47 @@
 import { describe, expect, it } from "vitest";
 import type { OrderRecord } from "../desk/desk.js";
 import type { DeskSnapshot } from "../http/handle.js";
-import { allOrdersHtml, esc, fillsText, money, orderText, quantityField, timeFormats, toCents, verdictHtml } from "./view.js";
+import {
+  allOrdersHtml,
+  esc,
+  fillsText,
+  money,
+  orderText,
+  quantityField,
+  timeFormats,
+  toCents,
+  verdictHtml,
+} from "./view.js";
 
 // 2026-03-02 14:30:05 UTC is 09:30:05 in New York (EST).
 const at = Date.UTC(2026, 2, 2, 14, 30, 5);
 const formats = timeFormats("America/New_York");
 
 const waiting: OrderRecord = {
-  id: 1, submittedAt: at, symbol: "AAPL", side: "buy", orderType: "limit", lastPrice: 19_000,
-  verdict: "Approved", quantity: 10, limitPrice: 18_990, status: "Partially Filled",
-  filledQuantity: 4, remainingQuantity: 6, fills: [{ at, quantity: 4, price: 18_990 }],
+  id: 1,
+  submittedAt: at,
+  symbol: "AAPL",
+  side: "buy",
+  orderType: "limit",
+  lastPrice: 19_000,
+  verdict: "Approved",
+  quantity: 10,
+  limitPrice: 18_990,
+  status: "Partially Filled",
+  filledQuantity: 4,
+  remainingQuantity: 6,
+  fills: [{ at, quantity: 4, price: 18_990 }],
 };
 const blocked: OrderRecord = {
-  id: 2, submittedAt: at, symbol: "AAPL", side: "sell", orderType: "limit", lastPrice: 19_000,
-  verdict: "Blocked", quantity: null, limitPrice: null,
+  id: 2,
+  submittedAt: at,
+  symbol: "AAPL",
+  side: "sell",
+  orderType: "limit",
+  lastPrice: 19_000,
+  verdict: "Blocked",
+  quantity: null,
+  limitPrice: null,
   violations: [{ rule: "positive-whole-quantity", reason: "Enter the number of shares <as a whole number>." }],
 };
 const snapshotWith = (orders: OrderRecord[]) => ({ orders }) as DeskSnapshot;

@@ -47,7 +47,9 @@ export function createHandler({ desk, now, save, onSaveFailed }: HandlerOptions)
       await save();
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      saveFailed = new SaveFailed(`Order Desk could not save the desk, so it has stopped to keep what you see from getting ahead of what is saved. ${why}`);
+      saveFailed = new SaveFailed(
+        `Order Desk could not save the desk, so it has stopped to keep what you see from getting ahead of what is saved. ${why}`,
+      );
       onSaveFailed?.(saveFailed);
       throw saveFailed;
     }
@@ -152,14 +154,19 @@ function centsField(cents: unknown): number {
 function orderFields({ symbol, side, orderType, quantity, limitPrice }: Record<string, unknown>): Order {
   if (typeof symbol !== "string" || symbol === "") throw new BadRequest("Choose a Symbol for the Order.");
   if (side !== "buy" && side !== "sell") throw new BadRequest("The Order must be a buy or a sell.");
-  if (orderType !== "market" && orderType !== "limit") throw new BadRequest("The Order must be a Limit Order or a Market Order.");
+  if (orderType !== "market" && orderType !== "limit")
+    throw new BadRequest("The Order must be a Limit Order or a Market Order.");
   const shares = numberOrNull(quantity, "The Quantity must be sent as a number, or null when none was entered.");
   if (orderType === "market") {
     // A Limit Price here means the client thinks it set a price cap; a Market Order fills at any price.
-    if (limitPrice !== undefined && limitPrice !== null) throw new BadRequest("A Market Order has no Limit Price. Send it as a Limit Order to set one.");
+    if (limitPrice !== undefined && limitPrice !== null)
+      throw new BadRequest("A Market Order has no Limit Price. Send it as a Limit Order to set one.");
     return { symbol, side, orderType, quantity: shares };
   }
-  const cents = numberOrNull(limitPrice, "The Limit Price must be sent as a number of cents, or null when none was entered.");
+  const cents = numberOrNull(
+    limitPrice,
+    "The Limit Price must be sent as a number of cents, or null when none was entered.",
+  );
   return { symbol, side, orderType, quantity: shares, limitPrice: cents };
 }
 

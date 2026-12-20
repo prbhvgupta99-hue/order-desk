@@ -15,7 +15,7 @@ src/
 ```
 
 Copy `src/example/` to start a new package, or delete it once you don't need it.
-`src/desk/` is a real one: `desk.ts`, `open-desk.ts` and `book-order-generator.ts` are entry points, and the per-Symbol book is hidden in `desk/lib/`.
+`src/desk/` is a real one: `desk.ts`, `open-desk.ts` and `book-order-generator.ts` are entry points, and its internals (the per-Symbol book, the desk's types, the Order record helpers) are hidden in `desk/lib/`. The desk's tests share helpers from `desk/tests/fixtures.ts`.
 
 ## The rules
 

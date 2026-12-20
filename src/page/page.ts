@@ -3,7 +3,16 @@
 import type { OrderRecord } from "../desk/desk.js";
 import type { DeskSnapshot } from "../http/handle.js";
 import {
-  allOrdersHtml, bookHtml, holdingsHtml, money, quantityField, symbolOrdersHtml, tabsHtml, timeFormats, toCents, verdictHtml,
+  allOrdersHtml,
+  bookHtml,
+  holdingsHtml,
+  money,
+  quantityField,
+  symbolOrdersHtml,
+  tabsHtml,
+  timeFormats,
+  toCents,
+  verdictHtml,
   type TimeFormats,
 } from "./view.js";
 
@@ -15,7 +24,10 @@ function el<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
-function field<T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement>(form: HTMLFormElement, name: string): T {
+function field<T extends HTMLInputElement | HTMLSelectElement = HTMLInputElement>(
+  form: HTMLFormElement,
+  name: string,
+): T {
   return form.elements.namedItem(name) as T;
 }
 

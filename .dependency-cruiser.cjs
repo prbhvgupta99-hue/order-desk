@@ -30,21 +30,24 @@ module.exports = {
   forbidden: [
     {
       name: "entrypoint-boundary-from-app",
-      comment: "Code outside every package (loose files in src/) may import a package's entry points, but nothing in its subfolders.",
+      comment:
+        "Code outside every package (loose files in src/) may import a package's entry points, but nothing in its subfolders.",
       severity: "error",
       from: { path: `^${R}/`, pathNot: IN_PACKAGE },
       to: { path: PACKAGE_INTERNALS },
     },
     {
       name: "entrypoint-boundary-across-packages",
-      comment: "A package's own files import each other freely, but reach OTHER packages only through their entry points.",
+      comment:
+        "A package's own files import each other freely, but reach OTHER packages only through their entry points.",
       severity: "error",
       from: { path: `^${R}/([^/]+)/`, pathNot: TEST_FILE },
       to: { path: PACKAGE_INTERNALS, pathNot: `^${R}/$1/` },
     },
     {
       name: "tests-through-entrypoints",
-      comment: "Tests use packages through their entry points: never any package's subfolder internals, not even their own (ADR 0006).",
+      comment:
+        "Tests use packages through their entry points: never any package's subfolder internals, not even their own (ADR 0006).",
       severity: "error",
       from: { path: TEST_IN_PACKAGE },
       to: { path: PACKAGE_INTERNALS, pathNot: `^${R}/$1/tests/` },
@@ -67,7 +70,8 @@ module.exports = {
     // --- Layering: which packages may depend on what ---------------------------
     {
       name: "domain-is-plain-typescript",
-      comment: "Only server/ and store/ import Node built-ins or npm packages; everything else is plain TypeScript (ADR 0004). Tests may use vitest and node:fs.",
+      comment:
+        "Only server/ and store/ import Node built-ins or npm packages; everything else is plain TypeScript (ADR 0004). Tests may use vitest and node:fs.",
       severity: "error",
       from: { path: IN_PACKAGE, pathNot: [`^${R}/(server|store)/`, TEST_FILE] },
       to: { pathNot: `^${R}/` },

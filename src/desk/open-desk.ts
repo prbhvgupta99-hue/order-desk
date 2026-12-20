@@ -46,7 +46,11 @@ export function openDesk(saved: unknown, { seed, startAt }: { seed: number; star
   }
   const desk = checkSavedDesk(saved);
   const bookOrders = desk.bookOrders as SavedBookOrderGenerator;
-  return { desk: restoreDesk(desk, { bookOrders: restoreBookOrderGenerator(bookOrders) }), seed: bookOrders.seed, isNew: false };
+  return {
+    desk: restoreDesk(desk, { bookOrders: restoreBookOrderGenerator(bookOrders) }),
+    seed: bookOrders.seed,
+    isNew: false,
+  };
 }
 
 // --- Checks ---
@@ -74,7 +78,14 @@ function array(value: unknown, path: string): unknown[] {
 function int(value: unknown, path: string, { min = -Infinity, max = Infinity } = {}): number {
   if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
     if (min === max) fail(path, String(min), value);
-    const range = min === -Infinity ? (max === Infinity ? "" : ` of at most ${max}`) : max === Infinity ? ` of at least ${min}` : ` from ${min} to ${max}`;
+    const range =
+      min === -Infinity
+        ? max === Infinity
+          ? ""
+          : ` of at most ${max}`
+        : max === Infinity
+          ? ` of at least ${min}`
+          : ` from ${min} to ${max}`;
     fail(path, `a whole number${range}`, value);
   }
   return value as number;
@@ -131,22 +142,29 @@ function checkOrder(value: unknown, index: number): OrderRecord {
       string(violation.reason, `${path}.violations[${j}].reason`);
     });
   } else {
-    if (!SYMBOLS.some((s) => s.symbol === symbol)) fail(`${path}.symbol`, "a known Symbol for an Approved Order", symbol);
+    if (!SYMBOLS.some((s) => s.symbol === symbol))
+      fail(`${path}.symbol`, "a known Symbol for an Approved Order", symbol);
     const quantity = int(o.quantity, `${path}.quantity`, positive);
     if (orderType === "limit") int(o.limitPrice, `${path}.limitPrice`, positive);
     else if (o.limitPrice !== undefined) broken(`${path} is a Market Order, so it can't have a limitPrice.`);
     const status = oneOf(o.status, `${path}.status`, STATUSES);
     const filled = int(o.filledQuantity, `${path}.filledQuantity`, notNegative);
     const remaining = int(o.remainingQuantity, `${path}.remainingQuantity`, notNegative);
-    if (filled + remaining !== quantity) broken(`${path}: filledQuantity and remainingQuantity must add up to its quantity, ${quantity}.`);
+    if (filled + remaining !== quantity)
+      broken(`${path}: filledQuantity and remainingQuantity must add up to its quantity, ${quantity}.`);
     const fills = array(o.fills, `${path}.fills`).map((f, j) => checkFill(f, `${path}.fills[${j}]`));
-    if (fills.reduce((sum, f) => sum + f.quantity, 0) !== filled) broken(`${path}: its fills must add up to its filledQuantity, ${filled}.`);
+    if (fills.reduce((sum, f) => sum + f.quantity, 0) !== filled)
+      broken(`${path}: its fills must add up to its filledQuantity, ${filled}.`);
     const fits =
-      status === "Filled" ? remaining === 0 :
-      status === "Open" ? filled === 0 && orderType === "limit" :
-      status === "Partially Filled" ? filled > 0 && remaining > 0 && orderType === "limit" :
-      remaining > 0;
-    if (!fits) broken(`${path}: a ${orderType} Order with ${filled} filled and ${remaining} remaining can't be ${status}.`);
+      status === "Filled"
+        ? remaining === 0
+        : status === "Open"
+          ? filled === 0 && orderType === "limit"
+          : status === "Partially Filled"
+            ? filled > 0 && remaining > 0 && orderType === "limit"
+            : remaining > 0;
+    if (!fits)
+      broken(`${path}: a ${orderType} Order with ${filled} filled and ${remaining} remaining can't be ${status}.`);
   }
   return o as OrderRecord;
 }
@@ -161,7 +179,8 @@ function checkFill(value: unknown, path: string): Fill {
 
 /** One book per Symbol in Symbol order, best first, not crossed, and each waiting Order in its book exactly once. */
 function checkBooks(books: unknown[], orders: OrderRecord[]) {
-  if (books.length !== SYMBOLS.length) broken(`books must hold one book per Symbol (${SYMBOLS.length}), but it holds ${books.length}.`);
+  if (books.length !== SYMBOLS.length)
+    broken(`books must hold one book per Symbol (${SYMBOLS.length}), but it holds ${books.length}.`);
   const placed = new Set<number>();
   books.forEach((value, i) => {
     const path = `books[${i}]`;
@@ -175,9 +194,18 @@ function checkBooks(books: unknown[], orders: OrderRecord[]) {
         const entry = checkResting(e, entryPath);
         if ("orderId" in entry) {
           const order = orders[entry.orderId - 1];
-          const ok = order && isWaiting(order) && order.symbol === symbol && order.side === (list === "bids" ? "buy" : "sell")
-            && order.limitPrice === entry.price && order.remainingQuantity === entry.quantity && !placed.has(entry.orderId);
-          if (!ok) broken(`${entryPath} is Order ${entry.orderId}, but that is not a waiting ${list === "bids" ? "buy" : "sell"} Order in ${symbol} at that price and Remaining Quantity (or it is in the book twice).`);
+          const ok =
+            order &&
+            isWaiting(order) &&
+            order.symbol === symbol &&
+            order.side === (list === "bids" ? "buy" : "sell") &&
+            order.limitPrice === entry.price &&
+            order.remainingQuantity === entry.quantity &&
+            !placed.has(entry.orderId);
+          if (!ok)
+            broken(
+              `${entryPath} is Order ${entry.orderId}, but that is not a waiting ${list === "bids" ? "buy" : "sell"} Order in ${symbol} at that price and Remaining Quantity (or it is in the book twice).`,
+            );
           placed.add(entry.orderId);
         }
         return entry.price;
@@ -186,7 +214,8 @@ function checkBooks(books: unknown[], orders: OrderRecord[]) {
     const asks = side("asks");
     if (bids.some((p, j) => j > 0 && p > bids[j - 1]!)) broken(`${path}.bids must be best first: highest price first.`);
     if (asks.some((p, j) => j > 0 && p < asks[j - 1]!)) broken(`${path}.asks must be best first: lowest price first.`);
-    if (bids.length > 0 && asks.length > 0 && bids[0]! >= asks[0]!) broken(`${path} is crossed: its best bid is not below its best ask.`);
+    if (bids.length > 0 && asks.length > 0 && bids[0]! >= asks[0]!)
+      broken(`${path} is crossed: its best bid is not below its best ask.`);
   });
   for (const order of orders) {
     if (isWaiting(order) && !placed.has(order.id)) broken(`Order ${order.id} is waiting, but it is not in its book.`);
@@ -217,7 +246,8 @@ function checkLedger(ledger: unknown[], orders: OrderRecord[]) {
     const orderId = int(e.orderId, `${path}.orderId`, positive);
     const order = orders[orderId - 1];
     if (order?.verdict !== "Approved") broken(`${path} is a Fill of Order ${orderId}, which is not an Approved Order.`);
-    if (e.symbol !== order.symbol || e.side !== order.side) broken(`${path} must have the Symbol and side of Order ${orderId}.`);
+    if (e.symbol !== order.symbol || e.side !== order.side)
+      broken(`${path} must have the Symbol and side of Order ${orderId}.`);
     const quantity = int(e.quantity, `${path}.quantity`, positive);
     int(e.price, `${path}.price`, positive);
     filledByOrder.set(orderId, (filledByOrder.get(orderId) ?? 0) + quantity);
@@ -225,7 +255,8 @@ function checkLedger(ledger: unknown[], orders: OrderRecord[]) {
   for (const order of orders) {
     const inLedger = filledByOrder.get(order.id) ?? 0;
     const onOrder = order.verdict === "Approved" ? order.filledQuantity : 0;
-    if (inLedger !== onOrder) broken(`The ledger has ${inLedger} shares filled for Order ${order.id}, but the Order says ${onOrder}.`);
+    if (inLedger !== onOrder)
+      broken(`The ledger has ${inLedger} shares filled for Order ${order.id}, but the Order says ${onOrder}.`);
   }
 }
 
@@ -235,7 +266,8 @@ function checkGenerator(value: unknown, readTo: number) {
   int(g.seed, "bookOrders.seed", { min: 0, max: UINT32_MAX });
   int(g.readTo, "bookOrders.readTo", { min: readTo, max: readTo });
   const streams = array(g.symbols, "bookOrders.symbols");
-  if (streams.length !== SYMBOLS.length) broken(`bookOrders.symbols must hold one stream per Symbol (${SYMBOLS.length}), but it holds ${streams.length}.`);
+  if (streams.length !== SYMBOLS.length)
+    broken(`bookOrders.symbols must hold one stream per Symbol (${SYMBOLS.length}), but it holds ${streams.length}.`);
   streams.forEach((s, i) => {
     const path = `bookOrders.symbols[${i}]`;
     const stream = object(s, path);
@@ -249,7 +281,10 @@ function checkGenerator(value: unknown, readTo: number) {
     let last = readTo + 1;
     queue.forEach((o, j) => {
       const order = checkBookOrder(o, `${path}.queue[${j}]`, symbol);
-      if (order.at < last) broken(`${path}.queue[${j}] must arrive after ${j === 0 ? `what has been read (${readTo})` : "the Book Order ahead of it"}, but it arrives at ${order.at}.`);
+      if (order.at < last)
+        broken(
+          `${path}.queue[${j}] must arrive after ${j === 0 ? `what has been read (${readTo})` : "the Book Order ahead of it"}, but it arrives at ${order.at}.`,
+        );
       last = order.at;
     });
   });
