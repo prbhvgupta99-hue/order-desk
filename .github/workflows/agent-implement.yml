@@ -150,13 +150,11 @@ jobs:
           npm install -g agent-browser@0.27.0
           agent-browser install
 
-      - name: Migrate and seed the database
-        # The agent gets a real database, because half of this repo's checks
-        # need one. It is disposable: a fresh one, migrated and seeded, on
-        # every run.
-        run: |
-          npm run db:migrate
-          npm run db:seed
+      - name: Set up the app for the agent
+        # `npm run agent:setup` (scripts/agent-setup.ts) readies whatever the app
+        # needs before an agent works on it. Cadence migrated and seeded a
+        # database here; Order Desk gets a fresh save file and a fixed seed.
+        run: npm run agent:setup
 
       - name: Open the branch
         id: branch

@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "tsx src/server/main.ts",
+    "build": "npm run check",
+    "agent:setup": "node scripts/agent-setup.ts",
     "typecheck": "tsc && tsc -p src/page",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -18,12 +20,14 @@
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
+    "@ai-hero/sandcastle": "^0.20.0",
     "@types/node": "^22.20.8",
     "dependency-cruiser": "^18.9.1",
     "esbuild": "^0.28.2",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   }
 }
