@@ -2,7 +2,7 @@
  * One Symbol's Order Book, private to the desk (ADR 0006): no tests of its own, it is
  * tested through the desk. Prices are whole cents; times are open time.
  */
-import type { Side } from "../rules/judge-order.js";
+import type { Side } from "../../rules/judge-order.js";
 
 /**
  * Something waiting in the book: a Book Order, or the waiting part of one of the Trader's Orders

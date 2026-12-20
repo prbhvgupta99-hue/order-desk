@@ -21,12 +21,14 @@ There is no app code yet. It gets built through the course stages.
 TypeScript (strict, ESM, Node 22+), npm, Vitest. Code goes in `src/`, tests
 next to it as `*.test.ts`.
 
-- `npm run check`: typecheck, then tests. Run it before you call work done.
+- `npm run check`: typecheck, import boundaries, then tests. Run it before you call work done.
+- `npm run lint:boundaries`: import rules only (dependency-cruiser).
 - `npm run typecheck` / `npm test` / `npm run test:watch`
 - `npx tsx <file>.ts` runs a TypeScript file directly.
 
 ## Rules for agents
 
+- Each folder in `src/` is a package, a deep module: see [src/README.md](./src/README.md) before adding a package or importing from one.
 - Do not move or edit `factory-scaffold/` unless the task says so.
 
 ## Agent skills

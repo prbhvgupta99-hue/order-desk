@@ -1,14 +1,15 @@
 # Coding standards
 
-Read at review time. Every rule here is a judgement call. Rules a script can check live in `src/architecture.test.ts` and run in `npm run check`, so review skips them:
+Read at review time. Every rule here is a judgement call. Rules a script can check run in `npm run check`, so review skips them. Text scans live in `src/architecture.test.ts`; import rules live in `.dependency-cruiser.cjs` (see `src/README.md`):
 
 - only Market Hours names America/New_York (ADR 0006)
 - only `server/main.ts` reads `Date.now` or `Math.random` (ADR 0004)
-- only `server/` and `store/` import Node built-ins or packages (ADR 0004)
+- only `server/` and `store/` import Node built-ins or packages (ADR 0004; `.dependency-cruiser.cjs`)
 - `src/` holds TypeScript, no JavaScript
-- no test reaches the per-Symbol book directly (ADR 0006)
+- other packages and all tests import a package only through its root files, so no test reaches the per-Symbol book in `desk/lib/` (ADR 0006; `.dependency-cruiser.cjs`)
+- no import cycles (`.dependency-cruiser.cjs`)
 
-A new rule that is a fixed pattern (a name, an import, a file location) becomes a check in that file, not a line here.
+A new rule that is a fixed pattern (a name, an import, a file location) becomes a check in one of those two files, not a line here.
 
 The ADRs in `docs/adr/` and the terms in `GLOSSARY.md` are standards too. Cite them by number or term.
 
