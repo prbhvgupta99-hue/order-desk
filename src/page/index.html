@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Order Desk</title>
+  <link rel="stylesheet" href="/page.css">
+  <script src="/page.js" defer></script>
+</head>
+<body>
+  <header>
+    <b>Order Desk</b>
+    <span class="grp"><b id="clock">…</b> <span id="badge" class="pill">…</span> </span>
+    <span class="grp" id="clock-controls">
+      <span id="speed-buttons" hidden>
+        <button type="button" data-speed="0" title="Pause">⏸</button>
+        <button type="button" data-speed="1">1×</button>
+        <button type="button" data-speed="10">10×</button>
+        <button type="button" data-speed="60">60×</button>
+        <button type="button" data-speed="600">600×</button>
+      </span>
+      <button type="button" id="jump" hidden>Jump to next open</button>
+    </span>
+  </header>
+  <div class="acct">
+    <span class="grp">Cash <b id="cash">…</b></span>
+    <span class="grp muted">− held for waiting buys <span id="held">…</span></span>
+    <span class="grp">= Buying Power <b id="buying-power">…</b> <span class="muted small">(what you can spend now)</span></span>
+    <button id="open-deposit" type="button">Deposit</button>
+  </div>
+  <div class="acct" id="holdings">…</div>
+  <p id="error" class="bad" role="alert" hidden></p>
+  <nav id="tabs" class="tabs"></nav>
+  <main id="symbols">
+    <div class="left">
+      <section id="book" class="card"></section>
+      <section class="card">
+        <form id="order-form">
+          <div class="row">
+            <select name="orderType" aria-label="Order Type">
+              <option value="limit">Limit</option>
+              <option value="market">Market</option>
+            </select>
+            <input name="quantity" inputmode="numeric" placeholder="Qty" aria-label="Quantity" autocomplete="off" required size="5">
+            <span id="limit-price-box">@ <input name="limitPrice" inputmode="decimal" placeholder="Limit Price" aria-label="Limit Price" autocomplete="off" size="9"></span>
+          </div>
+          <div class="row">
+            <button type="submit" name="side" value="buy" class="buy" id="buy">Buy</button>
+            <button type="submit" name="side" value="sell" class="sell" id="sell">Sell</button>
+          </div>
+        </form>
+        <p id="order-error" class="bad" role="alert" hidden></p>
+        <div id="verdict"></div>
+      </section>
+    </div>
+    <div class="right">
+      <p id="cancel-error" class="bad" role="alert" hidden></p>
+      <section id="symbol-orders" class="card wide"></section>
+      <details id="all-orders" class="card wide"><summary>All Orders</summary><div id="all-orders-list"></div></details>
+    </div>
+  </main>
+
+  <div id="deposit-drawer" class="drawer" hidden>
+    <div>
+      <h3>Deposit</h3>
+      <p class="muted">Money only goes in. There are no withdrawals.</p>
+      <form id="deposit-form">
+        <label>Amount in dollars <input name="amount" inputmode="decimal" placeholder="1000.00" autocomplete="off" required></label>
+        <button>Deposit</button>
+        <button type="button" id="close-deposit">Close</button>
+      </form>
+      <p id="deposit-error" class="bad" role="alert" hidden></p>
+    </div>
+  </div>
+</body>
+</html>

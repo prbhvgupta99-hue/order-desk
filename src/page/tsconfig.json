@@ -1,0 +1,9 @@
+{
+  // page.ts runs in the browser, so it is typechecked with the DOM types, apart from the Node code.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"]
+  },
+  "include": ["page.ts"],
+  "exclude": []
+}

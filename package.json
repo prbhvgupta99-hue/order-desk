@@ -7,13 +7,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "tsc",
+    "start": "tsx src/server/main.ts",
+    "typecheck": "tsc && tsc -p src/page",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run test"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
