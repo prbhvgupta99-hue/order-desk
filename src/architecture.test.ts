@@ -1,12 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Rules from the ADRs that a file scan can check, so no reviewer has to.
+// Rules from the ADRs that a text scan can check, so no reviewer has to.
+// Rules about imports (package entry points, tests through the seam, no Node code in the domain)
+// live in .dependency-cruiser.cjs and run as `npm run lint:boundaries`.
 
 const SRC = new URL(".", import.meta.url).pathname;
 const files = (readdirSync(SRC, { recursive: true }) as string[]).map((f) => f.split("\\").join("/")).sort();
-const tests = files.filter((f) => f.endsWith(".test.ts"));
 const code = files.filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
 const read = (f: string) => readFileSync(join(SRC, f), "utf8");
 const filesWith = (pattern: RegExp, among: string[]) => among.filter((f) => pattern.test(read(f)));
@@ -24,13 +25,4 @@ describe("architecture (ADRs)", () => {
     expect(files.filter((f) => /\.(c|m)?jsx?$/.test(f))).toEqual([]);
   });
 
-  it("only the server and the store import Node built-ins or packages; the domain is plain TypeScript (ADR 0004)", () => {
-    const outside = /from\s+["'](?![./])[^"']+["']/;
-    expect(code.filter((f) => !/^(server|store)\//.test(f) && outside.test(read(f)))).toEqual([]);
-  });
-
-  it("the per-Symbol book has no tests of its own; tests go through the desk (ADR 0006)", () => {
-    expect(existsSync(join(SRC, "desk/order-book.test.ts"))).toBe(false);
-    expect(filesWith(/from\s+["'][^"']*order-book(\.js)?["']/, tests)).toEqual([]);
-  });
 });

@@ -27,7 +27,7 @@ Seams 6 to 10 are mostly values passed in, so a test can pick them.
 
 | Module | Why it has no seam |
 |---|---|
-| Per-Symbol book (`src/desk/order-book.ts`) | Private to the desk. Tested only through the desk (ADR 0006), so it can change freely. |
+| Per-Symbol book (`src/desk/lib/order-book.ts`) | Private to the desk, in its `lib/` folder. Tested only through the desk (ADR 0006), so it can change freely. `npm run lint:boundaries` stops anything else importing it. |
 | The Rules: `judgeOrder` (`src/rules/judge-order.ts`) | A pure function: Order and Snapshot in, Verdict out. Nothing outside to swap. |
 | Market Hours (`src/market-hours/market-hours.ts`) | A pure function of a time. Nothing outside to swap. |
 

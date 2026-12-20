@@ -17,11 +17,11 @@ import {
   type PriceLevel,
   type SavedBook,
   type Trade,
-} from "./order-book.js";
-import { SYMBOLS } from "./symbols.js";
+} from "./lib/order-book.js";
+import { SYMBOLS } from "./lib/symbols.js";
 
-export { SYMBOLS } from "./symbols.js";
-export type { SavedBook, SavedResting } from "./order-book.js";
+export { SYMBOLS } from "./lib/symbols.js";
+export type { SavedBook, SavedResting } from "./lib/order-book.js";
 
 /** A resting Book Order at an exact price, for scripted sources in tests ("10 shares asked at $100.00 at 09:31"). */
 export type PricedBookOrder = {
